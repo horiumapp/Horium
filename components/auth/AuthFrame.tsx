@@ -47,6 +47,6 @@ export default function AuthFrame({ children }: { children: React.ReactNode }) {
         <figure className="ha-figure"><ScheduleArtwork/><figcaption><span className="ha-caption-dash"/>Planejamento semanal</figcaption></figure>
       </div>
     </aside>
-    <div className="ha-work"><Brand className="ha-brand ha-mobile-brand"/><div className="ha-form-pane">{children}</div></div>
+    <div className="ha-work"><div className="ha-form-pane">{children}</div></div>
   </div>;
 }

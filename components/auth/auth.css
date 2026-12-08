@@ -47,7 +47,6 @@
 .ha-figure figcaption { display: flex; align-items: center; gap: 12px; color: #afc1de; font-size: 13px; }
 .ha-caption-dash { width: 30px; height: 2px; background: linear-gradient(90deg,#537cff,#79e0f6); }
 .ha-work { display: flex; justify-content: center; align-items: center; min-width: 0; padding: 48px clamp(36px,5vw,110px); background: radial-gradient(ellipse at 100% 0%,#17213966,transparent 58%),#0c1121; }
-.ha-work .ha-mobile-brand { display: none; }
 .ha-form-pane { width: min(100%, 410px); }
 .ha-view { animation: ha-arrive 190ms ease-out; }
 @keyframes ha-arrive { from { opacity: .7; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -124,10 +123,14 @@
 }
 @media (max-width: 680px) {
   .ha-shell { display: block; background: #0c1121; }
-  .ha-presentation { display: none; }
-  .ha-work { min-height: 100svh; flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 29px max(24px,calc((100vw - 430px)/2)) 40px; background: radial-gradient(ellipse at 0% 0%,#182e58 0%,transparent 40%),#0c1121; }
-  .ha-work .ha-mobile-brand { display: inline-flex; }
-  .ha-form-pane { width: 100%; margin: auto 0; padding: 45px 0; }
+  .ha-presentation { min-height: 112px; padding: 24px; justify-content: center; border: 0; border-bottom: 1px solid #293754; }
+  .ha-presentation .ha-brand { position: relative; z-index: 1; }
+  .ha-story { position: absolute; top: -1px; right: 3px; width: min(45vw, 220px); margin: 0; padding: 0; }
+  .ha-story > h2,.ha-story > p,.ha-figure figcaption { display: none; }
+  .ha-figure { margin: 0; }
+  .ha-art { width: 100%; height: auto; margin: 0; }
+  .ha-work { min-height: calc(100svh - 112px); flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 30px max(24px,calc((100vw - 430px)/2)) 40px; }
+  .ha-form-pane { width: 100%; margin: auto 0; padding: 20px 0; }
   .ha-heading h1 { font-size: 36px; }
   .ha-terms header,.ha-terms footer,.ha-terms article { padding: 16px; }
 }
