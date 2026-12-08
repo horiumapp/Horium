@@ -21,6 +21,7 @@ export default function ScheduleArtwork() {
       <linearGradient id="ha-edge"><stop stopColor="#406ece"/><stop offset=".44" stopColor="#5a83ff"/><stop offset=".82" stopColor="#43d5fa"/><stop offset="1" stopColor="#6381ff"/></linearGradient>
       <radialGradient id="ha-halo"><stop stopColor="#3658ff" stopOpacity=".44"/><stop offset="1" stopColor="#243bb4" stopOpacity="0"/></radialGradient>
       <linearGradient id="ha-selected" x2="1" y2="1"><stop stopColor="#66f3f5"/><stop offset="1" stopColor="#249fe6"/></linearGradient>
+      <linearGradient id="ha-callout" x2="1" y2="1"><stop stopColor="#273f72"/><stop offset="1" stopColor="#132440"/></linearGradient>
       <filter id="ha-blur"><feGaussianBlur stdDeviation="3"/></filter>
     </defs>
     <ellipse cx="327" cy="205" rx="310" ry="161" fill="url(#ha-halo)"/>
@@ -51,6 +52,16 @@ export default function ScheduleArtwork() {
         <text x="9" y="27" fontSize="8.5" fill="#0d425e">8º B</text>
       </g>
       <path d="M14 242H493" stroke="url(#ha-edge)" strokeWidth="4" filter="url(#ha-blur)" opacity=".8"/>
+    </g>
+    <path d="M232 66v26l17 14v71" fill="none" stroke="#90eaff" strokeWidth="1.25" strokeDasharray="3 4" opacity=".8"/>
+    <circle cx="249" cy="177" r="4" fill="#c6fcff" stroke="#35b8e3" strokeWidth="2"/>
+    <g transform="translate(137 28) rotate(-5 85 23)" fontFamily="Arial, sans-serif">
+      <rect x="3" y="5" width="157" height="43" rx="8" fill="#040b24" opacity=".45"/>
+      <rect width="157" height="43" rx="8" fill="url(#ha-callout)" stroke="#648ebc"/>
+      <rect x="9" y="8" width="27" height="27" rx="6" fill="#214b68" stroke="#428194"/>
+      <g transform="translate(15 14)" fill="none" stroke="#8ef4ec" strokeWidth="1.5"><rect x="1" y="2" width="13" height="12" rx="2"/><path d="M1 6h13M4 0v4m7-4v4M5 10l2 2 4-4"/></g>
+      <text x="45" y="18" fontSize="11" fill="#eaf4ff" fontWeight="bold">Matemática · 8º B</text>
+      <text x="45" y="31" fontSize="9" fill="#a2c6e7">Terça-feira, 07:50</text>
     </g>
   </svg>;
 }
