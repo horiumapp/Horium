@@ -50,7 +50,9 @@
   .tt-workspace,.dark .tt-workspace{--tt-ink:#18283c;--tt-muted:#3c5066;--tt-surface:white;--tt-cool:#f4f7fb;--tt-line:#b8c5d5;color:var(--tt-ink);print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .tt-sheet .print-header{display:flex;flex-direction:column;align-items:center;text-align:center;margin:0 0 3mm;padding:0 0 2mm;border:0}
   .tt-print-logo{width:16mm;height:16mm;object-fit:contain;margin:0 auto 1.5mm}
-  .tt-sheet .print-header h1{font-size:14pt;line-height:1.1}.tt-sheet .print-header h2{font-size:8pt;margin-top:1mm}
+  .tt-sheet .print-header h1{font-size:11pt;line-height:1.1;letter-spacing:.04em}
+  .tt-print-day{margin-top:1.2mm;font-size:18pt;font-weight:800;line-height:1;letter-spacing:.08em;text-transform:uppercase}
+  .tt-print-shift{margin-top:.6mm;font-size:9pt;font-weight:650;letter-spacing:.14em;text-transform:uppercase}
   .tt-workspace .timetable-table{table-layout:fixed;width:100%!important;min-width:0!important}
   .tt-workspace .timetable-table :is(th,td,td:not(.time-cell)){position:static;min-width:0!important;width:auto;height:auto;padding:1px 2px!important;font-size:7.5pt;overflow-wrap:normal;word-break:normal}
   .tt-workspace .timetable-table th:first-child,.tt-workspace .time-cell{width:16mm!important;max-width:16mm!important;font-size:6pt!important;white-space:nowrap}

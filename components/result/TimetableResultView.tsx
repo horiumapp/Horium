@@ -500,9 +500,8 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                                 <div className="hidden print:flex print-header">
                                     {schoolLogo && <img className="tt-print-logo" src={schoolLogo} alt="" />}
                                     <h1 className="font-black uppercase tracking-tight text-black">{normalizedData.institution?.name || 'Horário Escolar'}</h1>
-                                    <h2 className="text-xs text-gray-600 font-bold uppercase">
-                                        {currentEntityName} • {normalizedData.institution?.shift || 'Turno Geral'} • {normalizedData.institution?.year || '2026'}
-                                    </h2>
+                                    <p className="tt-print-day">{currentEntityName}</p>
+                                    {normalizedData.institution?.shift && <p className="tt-print-shift">{normalizedData.institution.shift}</p>}
                                 </div>
 
                             <div className="tt-scroll custom-scrollbar" tabIndex={0} role="region" aria-label="Tabela de horários">
