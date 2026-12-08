@@ -135,3 +135,32 @@
   .ha-terms header,.ha-terms footer,.ha-terms article { padding: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .ha-view { animation: none; } }
+
+/* theme-init.js applies .dark only for an explicitly saved dark preference. */
+html:not(.dark) {
+  .ha-shell { --ha-muted: #526179; --ha-line: #d7dfec; color-scheme: light; background: #fff; color: #172554; }
+  .ha-presentation { border-color: #d7dfec; background: linear-gradient(145deg, #f3f7ff, #dce8fc); }
+  .ha-presentation::before { background-image: linear-gradient(90deg, #5775aa17 1px, transparent 1px), linear-gradient(#5775aa17 1px, transparent 1px); }
+  .ha-brand, .ha-story h2, .ha-heading h1 { color: #172554; }
+  .ha-story h2 span { background-image: linear-gradient(105deg, #3156be, #126b87); }
+  .ha-story > p, .ha-figure figcaption, .ha-options, .ha-check, .ha-agreement { color: #475872; }
+  .ha-work { background: #fff; }
+  .ha-field > label, .ha-profile legend, .ha-input input, .ha-test-steps li { color: #22324d; }
+  .ha-input { background: #fff; border-color: #a7b5ca; color: #576984; }
+  .ha-input input::placeholder, .ha-visibility { color: #65748a; }
+  .ha-input:focus-within { border-color: #3156be; box-shadow: 0 0 0 3px #385dca20; }
+  .ha-visibility:hover, .ha-segment { background: #f0f4fb; color: #22324d; }
+  .ha-link, .ha-test-steps li span { color: #294fb6; }
+  .ha-link:hover { color: #173c96; }
+  .ha-action { background: #3455c4; border-color: #3455c4; box-shadow: 0 2px 6px #223a7420; }
+  .ha-config { background: #fff8e9; border-color: #ead6a1; color: #77591b; }
+  .ha-feedback { background: #fff2f3; color: #962e41; border-color: #efc3cb; }
+  .ha-feedback.is-success { background: #ebf8f2; color: #176345; border-color: #b7decb; }
+  .ha-segment { border-color: #c3cfdf; }
+  .ha-segment span { color: #516079; }
+  .ha-segment input:checked + span, .ha-recipient { background: #e2ebff; color: #254699; border-color: #c5d5f5; }
+  .ha-terms { color-scheme: light; color: #172554; background: #fff; border-color: #cbd6e5; }
+  .ha-terms article { color: #475872; }
+  .ha-terms h3 { color: #22324d; }
+  .ha-terms header, .ha-terms footer { border-color: #d7dfec; }
+}
