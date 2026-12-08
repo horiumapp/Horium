@@ -6,13 +6,21 @@ import { Modal } from '../components/ui/Modal';
 import { toPublicError } from '../utils/publicError';
 import { isSupabaseStorageHost } from '../utils/safeMedia';
 import { addBusinessMonths, businessToday, inferPlanDurationMonths } from '../utils/businessDate';
+import { AdminAudit } from '../components/licenses/AdminAudit';
+import { AdminFilters, matchesSearch } from '../components/licenses/AdminFilters';
+import '../components/licenses/LicenseWorkspace.css';
 
 interface AdminPanelPageProps {
     onBack: () => void;
 }
 
 export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
-    const [activeTab, setActiveTab] = useState<'licenses' | 'tickets'>('licenses');
+    const [activeTab, setActiveTab] = useState<'licenses' | 'tickets' | 'audit'>('licenses');
+    const [licenseQuery, setLicenseQuery] = useState('');
+    const [licenseStatus, setLicenseStatus] = useState('');
+    const [ticketQuery, setTicketQuery] = useState('');
+    const [ticketStatus, setTicketStatus] = useState('');
+    const [ticketError, setTicketError] = useState('');
 
     // Licenses State
     const [licenses, setLicenses] = useState<AdminLicense[]>([]);
@@ -31,6 +39,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
     const [viewingReceiptUrl, setViewingReceiptUrl] = useState<string | null>(null);
 
     const fetchLicenses = async () => {
+        setError(null);
         setLoading(true);
         try {
             const data = await adminLicenseService.getAllLicenses();
@@ -44,12 +53,14 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
     };
 
     const fetchTickets = async () => {
+        setTicketError('');
         setLoadingTickets(true);
         try {
             const data = await ticketService.getAllTickets();
             setTickets(data);
         } catch (err: any) {
             console.error(err);
+            setTicketError(toPublicError(err, 'Não foi possível carregar os chamados.'));
         } finally {
             setLoadingTickets(false);
         }
@@ -164,77 +175,73 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
         return `Há ${days} dias`;
     };
     const openTicketsCount = tickets.filter(t => t.status === 'aberto' || t.status === 'em_andamento').length;
+    const statusLabel = (value: string) => value === 'under_review' ? 'Aguardando' : value;
+    const licenseStatuses = [...new Set([...licenses.map(l => statusLabel(l.payment_status)), ...(licenseStatus ? [licenseStatus] : [])])].sort();
+    const visibleLicenses = licenses.filter(l => (!licenseStatus || statusLabel(l.payment_status) === licenseStatus) &&
+        matchesSearch(licenseQuery, l.id, l.user_email, l.schedule_name, l.payment_method));
+    const visibleTickets = tickets.filter(t => (!ticketStatus || t.status === ticketStatus) &&
+        matchesSearch(ticketQuery, t.id, t.userEmail, t.subject, t.description));
 
     return (
-        <div className="flex-1 flex flex-col p-6 min-h-[calc(100vh-64px)] overflow-y-auto academic-gradient">
-            <div className="w-full max-w-7xl mx-auto flex flex-col gap-6">
+        <div className="license-workspace flex-1 min-h-[calc(100vh-64px)] overflow-y-auto">
+            <div className="lw-shell">
 
                 {/* Header */}
-                <div className="bg-white dark:bg-[#1a2634] border border-[#dbe0e6] dark:border-gray-700 p-6 shadow-sm rounded-2xl flex justify-between items-center">
-                    <div>
-                        <h1 className="text-[#111418] dark:text-white text-3xl font-black flex items-center gap-3">
-                            <span className="material-symbols-outlined text-4xl text-primary">admin_panel_settings</span>
-                            Área Administrativa
-                        </h1>
-                        <p className="text-gray-500 mt-1">Gerencie a aprovação de licenças e atendimentos aos chamados de suporte.</p>
-                    </div>
-                    <Button onClick={onBack} variant="outline" className="flex items-center gap-2">
-                        <span className="material-symbols-outlined font-light">arrow_back</span> Voltar
-                    </Button>
-                </div>
+                <header className="lw-mast">
+                    <button className="lw-back" onClick={onBack}><span aria-hidden="true" className="material-symbols-outlined text-base">arrow_back</span>Voltar</button>
+                    <h1 className="lw-title">Área administrativa</h1>
+                    <p>Analise solicitações de licença, acompanhe chamados e consulte o histórico de alterações.</p>
+                </header>
 
                 {/* Navigation Tabs */}
-                <div className="flex border-b border-gray-200 dark:border-gray-700 gap-2">
+                <nav aria-label="Seções administrativas" className="lw-tabs">
                     <button
                         onClick={() => setActiveTab('licenses')}
-                        className={`px-5 py-3 font-bold text-sm border-b-2 flex items-center gap-2 transition-all ${
-                            activeTab === 'licenses'
-                                ? 'border-primary text-primary dark:text-blue-400 bg-white dark:bg-gray-800 rounded-t-xl'
-                                : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
-                        }`}
+                        aria-pressed={activeTab === 'licenses'}
                     >
                         <span className="material-symbols-outlined text-lg">workspace_premium</span>
-                        Solicitações de Licença
+                        Licenças
                         {pendingLicensesCount > 0 && (
-                            <span className="bg-amber-500 text-white text-[11px] font-black px-2 py-0.5 rounded-full">
+                            <span className="lw-count" title="Licenças aguardando aprovação">
                                 {pendingLicensesCount}
                             </span>
                         )}
                     </button>
                     <button
                         onClick={() => setActiveTab('tickets')}
-                        className={`px-5 py-3 font-bold text-sm border-b-2 flex items-center gap-2 transition-all ${
-                            activeTab === 'tickets'
-                                ? 'border-primary text-primary dark:text-blue-400 bg-white dark:bg-gray-800 rounded-t-xl'
-                                : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
-                        }`}
+                        aria-pressed={activeTab === 'tickets'}
                     >
                         <span className="material-symbols-outlined text-lg">support_agent</span>
-                        Chamados de Suporte
+                        Chamados
                         {openTicketsCount > 0 && (
-                            <span className="bg-red-500 text-white text-[11px] font-black px-2 py-0.5 rounded-full">
+                            <span className="lw-count" title="Chamados em aberto">
                                 {openTicketsCount}
                             </span>
                         )}
                     </button>
-                </div>
+                    <button onClick={() => setActiveTab('audit')} aria-pressed={activeTab === 'audit'}>
+                        <span aria-hidden="true" className="material-symbols-outlined text-lg">history</span>Auditoria
+                    </button>
+                </nav>
+                {activeTab === 'audit' && <AdminAudit />}
 
                 {/* TAB 1: LICENSES */}
                 {activeTab === 'licenses' && (
-                    <div className="bg-white dark:bg-[#1a2634] border border-[#dbe0e6] dark:border-gray-700 rounded-2xl shadow-sm overflow-hidden">
-                        <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center bg-gray-50/50 dark:bg-gray-800/30">
-                            <h2 className="font-bold text-gray-700 dark:text-gray-200">Solicitações de Licença</h2>
+                    <section className="lw-surface overflow-hidden">
+                        <div className="lw-heading">
+                            <h2>Solicitações de licença</h2>
                             <button
                                 onClick={fetchLicenses}
                                 disabled={loading}
-                                className="p-1.5 text-gray-500 hover:text-primary transition-colors flex items-center gap-1 text-xs font-semibold"
+                                className="lw-refresh"
                             >
                                 <span className={`material-symbols-outlined text-sm ${loading ? 'animate-spin' : ''}`}>refresh</span>
                                 Atualizar
                             </button>
                         </div>
-
-                        <div className="overflow-x-auto">
+                        <AdminFilters query={licenseQuery} onQuery={setLicenseQuery} value={licenseStatus} onValue={setLicenseStatus}
+                            placeholder="Buscar por e-mail, horário ou ID" allLabel="Todos os status" options={licenseStatuses.map(value => ({ value, label: value }))} />
+                        {!error && <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse text-sm">
                                 <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 font-semibold border-b border-gray-200 dark:border-gray-700 uppercase text-[11px] tracking-wider">
                                     <tr>
@@ -257,15 +264,15 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                                 <p>Carregando licenças...</p>
                                             </td>
                                         </tr>
-                                    ) : licenses.length === 0 ? (
+                                    ) : visibleLicenses.length === 0 ? (
                                         <tr>
                                             <td colSpan={9} className="text-center py-12 text-gray-400">
                                                 <span className="material-symbols-outlined text-4xl mb-2 text-gray-300">inbox</span>
-                                                <p>Nenhuma licença encontrada.</p>
+                                                <p>{licenses.length ? 'Nenhuma licença corresponde aos filtros.' : 'Nenhuma licença encontrada.'}</p>
                                             </td>
                                         </tr>
                                     ) : (
-                                        licenses.map((lic) => {
+                                        visibleLicenses.map((lic) => {
                                             const isPending = lic.payment_status === 'Aguardando' || lic.payment_status === 'under_review';
 
                                             return (
@@ -309,12 +316,12 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                                     </td>
                                                     <td className="px-5 py-4 text-center">
                                                         <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1
-                                                            ${isPending ? 'bg-yellow-100 text-yellow-800 border border-yellow-200' : 'bg-green-100 text-green-800 border border-green-200'}
+                                                            ${isPending ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200' : lic.payment_status === 'Aprovado' ? 'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}
                                                         `}>
                                                             <span className="material-symbols-outlined text-[14px]">
-                                                                {isPending ? 'hourglass_empty' : 'check_circle'}
+                                                                {isPending ? 'hourglass_empty' : lic.payment_status === 'Aprovado' ? 'check_circle' : 'info'}
                                                             </span>
-                                                            {lic.payment_status}
+                                                            {statusLabel(lic.payment_status)}
                                                         </span>
                                                         {isPending && waitingLabel(lic.created_at) && (
                                                             <p className={`mt-1 text-[10px] font-bold ${
@@ -343,7 +350,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                                                     Aprovar
                                                                 </Button>
                                                             ) : (
-                                                                <span className="text-sm text-gray-400 font-bold">Já Aprovado</span>
+                                                                <span className="text-sm text-gray-500">{lic.payment_status === 'Aprovado' ? 'Já aprovado' : '—'}</span>
                                                             )}
                                                             <button
                                                                 onClick={() => handleDeleteLicense(lic.id, lic.user_email)}
@@ -360,16 +367,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                     )}
                                 </tbody>
                             </table>
-                        </div>
-
-                        {loading && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-white/80 dark:bg-[#1a2634]/80 backdrop-blur-sm">
-                                <div className="flex flex-col items-center gap-3">
-                                    <span className="material-symbols-outlined animate-spin text-primary text-5xl">settings</span>
-                                    <span className="font-bold text-gray-700 dark:text-gray-200">Buscando banco de dados...</span>
-                                </div>
-                            </div>
-                        )}
+                        </div>}
 
                         {error && (
                             <div className="p-8 bg-red-50 text-red-600 flex flex-col items-center gap-4 border border-red-200 text-center">
@@ -378,25 +376,28 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                 <Button onClick={fetchLicenses} variant="outline" className="border-red-300 text-red-700 mt-4">Tentar novamente</Button>
                             </div>
                         )}
-                    </div>
+                    </section>
                 )}
 
                 {/* TAB 2: SUPPORT TICKETS */}
                 {activeTab === 'tickets' && (
-                    <div className="bg-white dark:bg-[#1a2634] border border-[#dbe0e6] dark:border-gray-700 rounded-2xl shadow-sm overflow-hidden">
-                        <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center bg-gray-50/50 dark:bg-gray-800/30">
-                            <h2 className="font-bold text-gray-700 dark:text-gray-200">Chamados de Suporte Registrados</h2>
+                    <section className="lw-surface overflow-hidden">
+                        <div className="lw-heading">
+                            <h2>Chamados de suporte</h2>
                             <button
                                 onClick={fetchTickets}
                                 disabled={loadingTickets}
-                                className="p-1.5 text-gray-500 hover:text-primary transition-colors flex items-center gap-1 text-xs font-semibold"
+                                className="lw-refresh"
                             >
                                 <span className={`material-symbols-outlined text-sm ${loadingTickets ? 'animate-spin' : ''}`}>refresh</span>
                                 Atualizar
                             </button>
                         </div>
 
-                        <div className="overflow-x-auto">
+                        <AdminFilters query={ticketQuery} onQuery={setTicketQuery} value={ticketStatus} onValue={setTicketStatus}
+                            placeholder="Buscar por usuário, assunto ou descrição" allLabel="Todos os status"
+                            options={[{ value: 'aberto', label: 'Aberto' }, { value: 'em_andamento', label: 'Em andamento' }, { value: 'fechado', label: 'Fechado' }]} />
+                        {ticketError ? <p role="alert" className="lw-empty">{ticketError}</p> : <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse text-sm">
                                 <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 font-semibold border-b border-gray-200 dark:border-gray-700 uppercase text-[11px] tracking-wider">
                                     <tr>
@@ -417,15 +418,15 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                                 <p>Carregando chamados...</p>
                                             </td>
                                         </tr>
-                                    ) : tickets.length === 0 ? (
+                                    ) : visibleTickets.length === 0 ? (
                                         <tr>
                                             <td colSpan={7} className="text-center py-12 text-gray-400">
                                                 <span className="material-symbols-outlined text-4xl mb-2 text-gray-300">inbox</span>
-                                                <p>Nenhum chamado de suporte registrado.</p>
+                                                <p>{tickets.length ? 'Nenhum chamado corresponde aos filtros.' : 'Nenhum chamado de suporte registrado.'}</p>
                                             </td>
                                         </tr>
                                     ) : (
-                                        tickets.map((t) => {
+                                        visibleTickets.map((t) => {
                                             const isUpdating = updatingTicketId === t.id;
 
                                             return (
@@ -470,6 +471,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                                     </td>
                                                     <td className="px-5 py-4 text-right">
                                                         <select
+                                                            aria-label={`Alterar status: ${t.subject}`}
                                                             disabled={isUpdating}
                                                             value={t.status}
                                                             onChange={(e) => handleUpdateTicketStatus(t.id!, e.target.value as any)}
@@ -486,8 +488,8 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                     )}
                                 </tbody>
                             </table>
-                        </div>
-                    </div>
+                        </div>}
+                    </section>
                 )}
 
             </div>
@@ -520,7 +522,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                     onChange={(e) => setValidUntilInput(e.target.value)}
                                     className="w-full h-12 rounded-xl px-4 border-2 border-gray-200 dark:border-gray-700 focus:border-green-500 focus:ring-4 focus:ring-green-500/10 font-bold bg-white dark:bg-gray-800 outline-none transition-all"
                                 />
-                                <p className="text-xs text-gray-500 italic ml-1 mt-1">* Por padrão sugerimos +6 meses a partir de hoje.</p>
+                                <p className="text-xs text-gray-500 ml-1 mt-1">A validade sugerida considera a duração do plano.</p>
                             </div>
                         </div>
 
