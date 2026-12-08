@@ -21,9 +21,13 @@ interface SetupWizardProps {
   activeLicenseStatus?: string;
   onLicenseNeeded?: () => void;
   onComplete?: () => void;
+  onHoldAutosave?: () => void;
+  onReleaseAutosave?: () => void;
+  onPersistGenerated?: (snapshot: SetupData) => Promise<SetupData>;
+  onSaveError?: (message: string | null) => void;
 }
 
-const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseStatus, onLicenseNeeded, onComplete }) => {
+const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseStatus, onLicenseNeeded, onHoldAutosave, onReleaseAutosave, onPersistGenerated, onSaveError }) => {
   const [step, setStep] = useState(data.currentStep || 1);
   const [furthestStep, setFurthestStep] = useState(data.currentStep || 1);
   const [genProgress, setGenProgress] = useState(0);
@@ -31,6 +35,8 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
   const isProcessingRef = React.useRef(false);
   const generationAbortRef = React.useRef<AbortController | null>(null);
   const generationRunIdRef = React.useRef(0);
+  const dataRef = React.useRef(data);
+  dataRef.current = data;
 
   // Cancela geração em andamento ao desmontar o wizard
   React.useEffect(() => {
@@ -41,8 +47,10 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
     };
   }, []);
 
-  // Sync local step with prop data
+  // Sync local step with prop data. Durante a geração o passo local fica à frente
+  // de propósito, para o autosave não gravar um estado intermediário e invalidar a versão.
   React.useEffect(() => {
+    if (isProcessingRef.current) return;
     if (data.currentStep && data.currentStep !== step) {
       setStep(data.currentStep);
       setFurthestStep(prev => Math.max(prev, data.currentStep || 1));
@@ -133,7 +141,7 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
     return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
   };
 
-  const generateSchedule = () => {
+  const generateSchedule = (commit = true) => {
     const generatedSchedule: DaySchedule[] = activeDays.map(day => {
       const slots: TimeSlot[] = gridRows.map((row, idx) => ({
         id: crypto.randomUUID(),
@@ -144,7 +152,7 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
       return { day, slots };
     });
 
-    setData(prev => ({ ...prev, schedule: generatedSchedule }));
+    if (commit) setData(prev => ({ ...prev, schedule: generatedSchedule }));
     return generatedSchedule;
   };
 
@@ -179,18 +187,21 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
 
     try {
       isProcessingRef.current = true;
-      handleStepChange(7);
+      onHoldAutosave?.();
+      setStep(7);
+      setFurthestStep(prev => Math.max(prev, 7));
       setGenProgress(2);
       setGenMessage('Iniciando motor de busca profunda...');
 
-      const schedule = generateSchedule();
+      const schedule = generateSchedule(false);
+      const source = dataRef.current;
       // Ao reprocessar, limpamos a grade anterior, preservando apenas as aulas que foram manualmente fixadas pelo usuário
-      const manualFixed = (data.pinnedLessons && data.pinnedLessons.length > 0)
-        ? data.pinnedLessons
-        : (data.fixedLessons || []).filter(fl => fl.isManual);
+      const manualFixed = (source.pinnedLessons && source.pinnedLessons.length > 0)
+        ? source.pinnedLessons
+        : (source.fixedLessons || []).filter(fl => fl.isManual);
 
       const resultData = {
-        ...data,
+        ...source,
         schedule,
         fixedLessons: manualFixed,
         status: 'Processando'
@@ -204,37 +215,47 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
 
       if (runId !== generationRunIdRef.current || abortController.signal.aborted) return;
 
-      const finalData = {
-        ...resultData,
+      const finalData: SetupData = {
+        ...dataRef.current,
+        schedule,
         fixedLessons: result.fixedLessons,
         failures: result.failures,
-        status: 'Finalizado'
+        status: 'Finalizado',
+        currentStep: 8,
       };
 
       // Não persiste resultado de uma geração já cancelada/superseded
       if (runId !== generationRunIdRef.current || abortController.signal.aborted) return;
-      await scheduleService.saveSchedule(finalData);
 
-      if (runId !== generationRunIdRef.current) return;
+      let persisted = finalData;
+      try {
+        persisted = onPersistGenerated
+          ? await onPersistGenerated(finalData)
+          : await scheduleService.saveSchedule(finalData);
+        onSaveError?.(null);
+      } catch (saveErr) {
+        console.error('Grade gerada, mas o salvamento falhou:', saveErr);
+        onSaveError?.('A grade foi gerada, mas não foi possível salvá-la agora. Ela continua nesta sessão.');
+      }
 
-      setData(prev => ({
-        ...prev,
-        fixedLessons: result.fixedLessons,
-        failures: result.failures,
-        status: 'Finalizado'
-      }));
+      if (runId !== generationRunIdRef.current || abortController.signal.aborted) return;
 
+      setData(persisted);
+      setStep(8);
+      setFurthestStep(prev => Math.max(prev, 8));
       audio.playSuccess();
-      handleStepChange(8);
     } catch (err: any) {
       if (err?.name === 'AbortError' || runId !== generationRunIdRef.current) return;
       console.error('Erro na geração de horários:', err);
       alert('Ocorreu um erro ao gerar os horários. Tente novamente.');
-      handleStepChange(6);
+      setStep(6);
+      // Reagenda o autosave das edições que ficaram só em memória.
+      setData(prev => ({ ...prev, currentStep: 6 }));
     } finally {
       if (runId === generationRunIdRef.current) {
         isProcessingRef.current = false;
         generationAbortRef.current = null;
+        onReleaseAutosave?.();
       }
     }
   };

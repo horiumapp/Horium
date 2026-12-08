@@ -60,7 +60,24 @@ const App: React.FC = () => {
   const setupDataRef = React.useRef(setupData);
   const saveChainRef = React.useRef(Promise.resolve());
   const lastSavedJson = React.useRef('');
-  setupDataRef.current = setupData;
+  const generationActiveRef = React.useRef(false);
+  // A versão confirmada pelo servidor pode chegar antes do re-render.
+  // Não deixar um estado mais antigo apagar esse número, senão o próximo
+  // save dispara CONFLICT contra o próprio salvamento automático.
+  {
+    const rendered = setupData;
+    const held = setupDataRef.current;
+    if (
+      held?.id &&
+      held.id === rendered.id &&
+      typeof held.version === 'number' &&
+      (rendered.version ?? 0) < held.version
+    ) {
+      setupDataRef.current = { ...rendered, version: held.version, updatedAt: held.updatedAt ?? rendered.updatedAt };
+    } else {
+      setupDataRef.current = rendered;
+    }
+  }
 
   /** Conteúdo relevante para dirty-check (ignora metadados de OCC/persistência). */
   const stableSetupJson = (data: SetupData) => {
@@ -74,11 +91,16 @@ const App: React.FC = () => {
 
   const syncLocalScheduleVersion = (id: string, version?: number, updatedAt?: string) => {
     if (typeof version !== 'number') return;
+    if (setupDataRef.current.id === id && (setupDataRef.current.version ?? 0) <= version) {
+      setupDataRef.current = { ...setupDataRef.current, version, updatedAt };
+    }
     setSetupData(prev => {
       if (prev.id !== id) return prev;
       if (prev.version === version && prev.updatedAt === updatedAt) return prev;
       const next = { ...prev, version, updatedAt };
-      setupDataRef.current = next;
+      if ((setupDataRef.current.version ?? 0) <= version) {
+        setupDataRef.current = next;
+      }
       return next;
     });
   };
@@ -86,6 +108,7 @@ const App: React.FC = () => {
   // Debounced Auto-save com proteção contra race conditions e backup local
   useEffect(() => {
     if (!setupData.id || loading || currentView === AppView.PROCESSING || currentView === AppView.LOGIN || !session) return;
+    if (generationActiveRef.current) return;
 
     // Backup local imediato para não perder dados digitados mesmo com erro no banco
     // Defesa de paywall: grades sem licença aprovada não persistem a solução (fixedLessons) no navegador
@@ -405,6 +428,51 @@ const App: React.FC = () => {
     }
   };
 
+  const holdAutosaveForGeneration = React.useCallback(() => {
+    generationActiveRef.current = true;
+    // Invalida o debounce já agendado. O snapshot final da geração é quem persiste.
+    latestSaveSeq.current += 1;
+  }, []);
+
+  const releaseAutosaveAfterGeneration = React.useCallback(() => {
+    generationActiveRef.current = false;
+  }, []);
+
+  const persistGeneratedSchedule = React.useCallback(async (snapshot: SetupData): Promise<SetupData> => {
+    generationActiveRef.current = false;
+    await saveChainRef.current.catch(() => undefined);
+
+    const saveOnce = () => {
+      const version = setupDataRef.current.id === snapshot.id
+        ? setupDataRef.current.version
+        : snapshot.version;
+      return scheduleService.saveSchedule({ ...snapshot, version });
+    };
+
+    let saved: SetupData;
+    try {
+      saved = await saveOnce();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!msg.startsWith('CONFLICT:')) throw err;
+      await saveChainRef.current.catch(() => undefined);
+      const version = setupDataRef.current.id === snapshot.id
+        ? setupDataRef.current.version
+        : snapshot.version;
+      saved = await scheduleService.saveSchedule({ ...snapshot, version });
+    }
+
+    const next = {
+      ...snapshot,
+      id: saved.id,
+      version: saved.version,
+      updatedAt: saved.updatedAt,
+    };
+    setupDataRef.current = next;
+    lastSavedJson.current = stableSetupJson(next);
+    return next;
+  }, []);
+
   const handleNewSchedule = async () => {
     try {
       const newSchedule = { ...INITIAL_SETUP, createdAt: new Date().toISOString() };
@@ -676,6 +744,10 @@ const App: React.FC = () => {
           activeLicenseStatus={activeLicenseStatus}
           onLicenseNeeded={() => setView(AppView.PLANS)}
           onComplete={handleSetupComplete}
+          onHoldAutosave={holdAutosaveForGeneration}
+          onReleaseAutosave={releaseAutosaveAfterGeneration}
+          onPersistGenerated={persistGeneratedSchedule}
+          onSaveError={setSaveError}
         />;
       case AppView.PROCESSING:
         return (
