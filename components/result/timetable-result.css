@@ -18,14 +18,15 @@
 .tt-export:hover{opacity:.9}
 .tt-sheet{border:1px solid var(--tt-line);border-radius:12px;background:var(--tt-surface);overflow:hidden}
 .tt-scroll{overflow:auto;max-height:78vh}
-.tt-workspace .timetable-table{width:100%;border:0;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.tt-workspace .timetable-table{width:100%;min-width:calc(90px + var(--tt-columns, 5) * 104px);table-layout:fixed;border:0;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
 .tt-workspace .timetable-table :is(th,td){border:0;border-right:1px solid var(--tt-line);border-bottom:1px solid var(--tt-line)}
-.tt-workspace .timetable-table th{position:sticky;top:0;z-index:2;background:#203651;color:#fff;border-color:#485c74;text-transform:none;letter-spacing:.01em;font-size:.78rem;padding:13px 10px}
-.tt-workspace .timetable-table th:first-child{left:0;z-index:3}
+.tt-workspace .timetable-table th{position:sticky;top:0;z-index:2;background:#203651;color:#fff;border-color:#485c74;text-transform:none;letter-spacing:.01em;font-size:.78rem;padding:13px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tt-workspace .timetable-table th:first-child{left:0;z-index:3;width:90px}
 .tt-workspace .time-cell{position:sticky;left:0;z-index:1;min-width:90px;background:var(--tt-cool);color:var(--tt-ink);font-size:.69rem}
 .tt-workspace .time-cell span{color:var(--tt-muted);font-weight:500}
-.tt-workspace .timetable-table td:not(.time-cell){padding:4px;min-width:95px}
-.tt-lesson{text-align:left;display:flex;flex-direction:column;justify-content:center;gap:3px;min-height:44px;background:var(--tt-cool);background:color-mix(in srgb,var(--tt-subject) 12%,var(--tt-surface));border-left:3px solid var(--tt-subject);border-radius:5px;padding:5px 8px;line-height:1.2}
+.tt-workspace .timetable-table td:not(.time-cell){padding:4px;overflow:hidden}
+.tt-lesson{text-align:left;display:flex;flex-direction:column;justify-content:center;gap:3px;min-height:44px;min-width:0;overflow:hidden;background:var(--tt-cool);background:color-mix(in srgb,var(--tt-subject) 12%,var(--tt-surface));border-left:3px solid var(--tt-subject);border-radius:5px;padding:5px 8px;line-height:1.2}
+.tt-lesson>div,.tt-lesson>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tt-lesson>div>span:first-child{font-weight:720;color:var(--tt-ink)}
 .tt-lesson>span{font-size:.68rem;color:var(--tt-muted);font-weight:550}
 .tt-legend{padding:14px 16px}

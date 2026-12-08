@@ -368,7 +368,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                                 <button
                                     key={day}
                                     onClick={() => setSelectedDayIndex(idx)}
-                                    className={`min-w-[128px] md:min-w-0 md:w-full text-left px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-between ${selectedDayIndex === idx ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}
+                                    className={`min-w-[128px] md:min-w-0 md:w-full text-left px-3 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-between border ${selectedDayIndex === idx ? 'bg-primary/10 text-primary border-primary/20 shadow-sm' : 'border-transparent text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}
                                 >
                                     <span>{day}</span>
                                     <span className="material-symbols-outlined text-xs">arrow_forward_ios</span>
@@ -499,7 +499,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
 
                             <div className="tt-scroll custom-scrollbar" tabIndex={0} role="region" aria-label="Tabela de horários">
                             {viewMode === 'WEEKLY' ? (
-                                <table className="w-full border-collapse border border-gray-300 dark:border-gray-700 text-xs timetable-table min-w-[700px]">
+                                <table className="w-full border-collapse border border-gray-300 dark:border-gray-700 text-xs timetable-table min-w-[700px]" style={{ '--tt-columns': sortedClasses.length } as React.CSSProperties}>
                                     <thead>
                                         <tr className="bg-primary text-white">
                                             <th className="border border-gray-300 dark:border-gray-700 p-2 text-center uppercase tracking-wider font-bold w-24">Hora</th>
@@ -550,7 +550,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                                     </tbody>
                                 </table>
                             ) : (
-                                <table className="w-full border-collapse border border-gray-300 dark:border-gray-700 text-xs timetable-table min-w-[600px]">
+                                <table className="w-full border-collapse border border-gray-300 dark:border-gray-700 text-xs timetable-table min-w-[600px]" style={{ '--tt-columns': activeDays.length } as React.CSSProperties}>
                                     <thead>
                                         <tr className="bg-primary text-white">
                                             <th className="border border-gray-300 dark:border-gray-700 p-2 text-center uppercase tracking-wider font-bold w-24">Hora</th>
