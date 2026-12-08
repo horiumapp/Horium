@@ -44,8 +44,9 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
       generationAbortRef.current?.abort();
       generationAbortRef.current = null;
       generationRunIdRef.current += 1;
+      onReleaseAutosave?.();
     };
-  }, []);
+  }, [onReleaseAutosave]);
 
   // Sync local step with prop data. Durante a geração o passo local fica à frente
   // de propósito, para o autosave não gravar um estado intermediário e invalidar a versão.
@@ -167,6 +168,7 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
     isProcessingRef.current = false;
     setGenProgress(0);
     setGenMessage('');
+    onReleaseAutosave?.();
     handleStepChange(6);
   };
 
