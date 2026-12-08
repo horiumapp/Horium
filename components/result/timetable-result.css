@@ -42,18 +42,23 @@
   .tt-main{border-radius:0 0 16px 16px}
 }
 @media print{
-  @page timetable {size:A4 landscape;margin:10mm}
-  body:has(.tt-workspace){page:timetable}
-  body:has(.tt-workspace) :is(.no-print,header,footer){display:none!important}
+  @page{size:landscape;margin:8mm}
+  html:has(.tt-workspace){height:100%;background:white}
+  body:has(.tt-workspace){display:flex!important;flex-direction:column;justify-content:center;min-height:100%;height:auto;margin:0;background:white}
+  body:has(.tt-workspace) :is(.ws-shell,.ws-body,.ws-content){display:block!important;min-height:0!important;height:auto!important;background:white!important}
   body:has(.tt-workspace) :is(main,#root,.tt-page,.tt-layout,.tt-main,.tt-sheet,.tt-scroll,.tt-workspace,.gw-panel,.gw-layout){height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;display:block!important;box-shadow:none!important;border:0!important;margin:0!important;padding:0!important;background:white!important}
   .tt-workspace,.dark .tt-workspace{--tt-ink:#18283c;--tt-muted:#3c5066;--tt-surface:white;--tt-cool:#f4f7fb;--tt-line:#b8c5d5;color:var(--tt-ink);print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  .tt-sheet .print-header{display:block;margin:0 0 8px;padding:3px 0}
-  .tt-sheet .print-header h1{font-size:15pt}.tt-sheet .print-header h2{font-size:9pt}
+  .tt-sheet .print-header{display:flex;flex-direction:column;align-items:center;text-align:center;margin:0 0 3mm;padding:0 0 2mm;border:0}
+  .tt-print-logo{width:16mm;height:16mm;object-fit:contain;margin:0 auto 1.5mm}
+  .tt-sheet .print-header h1{font-size:14pt;line-height:1.1}.tt-sheet .print-header h2{font-size:8pt;margin-top:1mm}
   .tt-workspace .timetable-table{table-layout:fixed;width:100%!important;min-width:0!important}
-  .tt-workspace .timetable-table :is(th,td,td:not(.time-cell)){position:static;min-width:0!important;width:auto;height:auto;padding:2px!important;font-size:8pt;overflow-wrap:anywhere}
-  .tt-workspace .timetable-table th:first-child{width:10%}
+  .tt-workspace .timetable-table :is(th,td,td:not(.time-cell)){position:static;min-width:0!important;width:auto;height:auto;padding:1px 2px!important;font-size:7.5pt;overflow-wrap:normal;word-break:normal}
+  .tt-workspace .timetable-table th:first-child,.tt-workspace .time-cell{width:16mm!important;max-width:16mm!important;font-size:6pt!important;white-space:nowrap}
   .tt-workspace .timetable-table tr{break-inside:avoid}
-  .tt-lesson{min-height:20px;padding:2px 3px;border-radius:0}
-  .tt-lesson :is(span,div){font-size:7pt!important}
-  .tt-legend{break-inside:avoid;padding:8px 0}
+  .tt-lesson{min-height:16px;padding:1px 2px;border-radius:0}
+  .tt-lesson :is(span,div){font-size:6.5pt!important}
+  .tt-legend{break-inside:avoid;padding:2mm 0 0}
+  .tt-legend h3{font-size:6.5pt}
+  .tt-legend li{font-size:6.5pt;gap:3px}
+  .tt-legend ul{gap:1px 8px}
 }

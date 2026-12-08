@@ -497,11 +497,11 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                             /* TIMETABLE GRID */
                             <div className="tt-sheet print-area">
                                 {/* PRINT HEADER */}
-                                <div className="hidden print:block text-center border-b pb-2 mb-2 print-header">
+                                <div className="hidden print:flex print-header">
+                                    {schoolLogo && <img className="tt-print-logo" src={schoolLogo} alt="" />}
                                     <h1 className="font-black uppercase tracking-tight text-black">{normalizedData.institution?.name || 'Horário Escolar'}</h1>
                                     <h2 className="text-xs text-gray-600 font-bold uppercase">
                                         {currentEntityName} • {normalizedData.institution?.shift || 'Turno Geral'} • {normalizedData.institution?.year || '2026'}
-                                        {normalizedData.createdAt ? ` • Gerada em ${new Date(normalizedData.createdAt).toLocaleDateString('pt-BR')}` : ''}
                                     </h2>
                                 </div>
 
