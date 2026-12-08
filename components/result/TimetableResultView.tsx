@@ -96,6 +96,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
         const currentIndex = list.findIndex(item => item.id === selectedId);
         if (currentIndex === -1) return;
         const nextIndex = direction === 'next' ? (currentIndex + 1) % list.length : (currentIndex - 1 + list.length) % list.length;
+        setSelectedSlot(null);
         setSelectedId(list[nextIndex].id);
     };
 
@@ -326,12 +327,15 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                 <aside aria-label="Controles da visualização da grade" className="tt-navigation no-print">
                     <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center">
                         <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">Visualização</span>
-                        {setData && !isLocked && (
+                        {setData && !isLocked && entitiesList.length > 0 && (
                             <button
                                 onClick={() => {
+                                    if (viewMode === 'WEEKLY') handleModeChange('CLASS');
                                     setIsEditMode(!isEditMode);
                                     setSelectedSlot(null);
                                 }}
+                                aria-pressed={isEditMode}
+                                title={viewMode === 'WEEKLY' ? 'Editar horários por turma' : 'Alternar edição de horários'}
                                 className={`text-[10px] font-bold px-3 py-2 rounded-lg transition-colors flex items-center gap-1.5 ${isEditMode ? 'bg-amber-500 text-white shadow-sm' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200'}`}
                             >
                                 <span className="material-symbols-outlined text-xs">{isEditMode ? 'edit_off' : 'edit'}</span>
@@ -374,7 +378,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                             entitiesList.map(entity => (
                                 <button
                                     key={entity.id}
-                                    onClick={() => setSelectedId(entity.id)}
+                                    onClick={() => { setSelectedId(entity.id); setSelectedSlot(null); }}
                                     className={`min-w-[150px] md:min-w-0 md:w-full text-left px-3 py-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-between ${selectedId === entity.id ? 'bg-primary text-white shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}
                                 >
                                     <span className="truncate pr-2">{entity.name}</span>

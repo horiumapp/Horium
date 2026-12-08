@@ -89,15 +89,15 @@ export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
     }, [lessonsPerDayGlobal, startHour, startMinute, durationMinute, intervals]);
 
     return (
-        <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="@container animate-in fade-in slide-in-from-bottom-4 duration-300">
             <WizardStepHeader
                 title="Semana e Grade"
                 description="Configure os dias, intervalos e horários das aulas."
                 icon="calendar_month"
             />
-            <div className="p-6 grid grid-cols-1 lg:grid-cols-[1fr_350px] gap-10 items-start">
-                <div className="space-y-8 flex flex-col items-start w-full">
-                    <div className="grid grid-cols-1 md:grid-cols-[140px_160px_160px] gap-6 w-full max-w-2xl">
+            <div className="p-4 sm:p-6 grid grid-cols-1 @min-[760px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-8 items-start">
+                <div className="space-y-8 min-w-0">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-4 w-full max-w-2xl">
                         <div className="flex flex-col gap-2">
                             <label className="text-[10px] font-black uppercase text-gray-400">Início das Aulas</label>
                             <input
@@ -137,7 +137,7 @@ export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
                     </div>
 
                     <div className="space-y-4">
-                        <div className="flex justify-between items-center">
+                        <div className="flex flex-wrap justify-between items-center gap-2">
                             <label className="text-[10px] font-black uppercase text-gray-400">Configuração de Intervalos</label>
                             <button onClick={handleAddInterval} className="text-xs font-black text-primary flex items-center gap-1 hover:underline">
                                 <span className="material-symbols-outlined text-sm">add_circle</span>
@@ -152,7 +152,7 @@ export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
                                 </div>
                             )}
                             {intervals.map((int) => (
-                                <div key={int.id} className="grid grid-cols-[200px_140px_40px] gap-6 items-center bg-gray-50 dark:bg-gray-800 p-3 rounded-lg border border-gray-100 dark:border-gray-700">
+                                <div key={int.id} className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_2rem] gap-2 items-center bg-gray-50 dark:bg-gray-800 p-3 rounded-lg border border-gray-100 dark:border-gray-700">
                                     <div className="flex flex-col gap-1">
                                         <span className="text-[9px] font-black text-gray-400 uppercase">Após qual aula?</span>
                                         <select
@@ -174,7 +174,7 @@ export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
                                             onChange={e => updateInterval(int.id, 'durationMinutes', parseInt(e.target.value))}
                                         />
                                     </div>
-                                    <button onClick={() => handleRemoveInterval(int.id)} className="text-red-400 hover:text-red-600 self-end mb-2">
+                                    <button aria-label="Remover intervalo" onClick={() => handleRemoveInterval(int.id)} className="text-red-400 hover:text-red-600 self-end mb-2">
                                         <span className="material-symbols-outlined text-lg">delete</span>
                                     </button>
                                 </div>
@@ -224,7 +224,7 @@ export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
                     <p className="mt-4 text-[10px] text-gray-400 italic text-center">Término total: {formatTime(gridRows[gridRows.length - 1]?.end || 0)}</p>
                 </div>
 
-                <div className="lg:col-span-2 flex justify-center gap-4 mt-4">
+                <div className="col-span-full flex justify-center gap-4 mt-4">
                     <div className="flex gap-4 w-full max-w-lg">
                         <Button
                             onClick={onBack}

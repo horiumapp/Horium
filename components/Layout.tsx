@@ -48,12 +48,11 @@ export default function Layout({ hideNav, user, ...props }: LayoutProps) {
     }}
     notifications={notifications} pendingApprovalsCount={pendingApprovalsCount}
     onRead={async id => {
-      await notificationService.markAsRead(id);
+      if (!await notificationService.markAsRead(id)) throw new Error('Notification update failed');
       setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
     }}
     onReadAll={async () => {
-      if (!userId) return;
-      await notificationService.markAllAsRead(userId);
+      if (!userId || !await notificationService.markAllAsRead(userId)) throw new Error('Notification update failed');
       setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     }}
   />;
