@@ -81,6 +81,7 @@
 .lw-budget :is(input, select) { border-width: 1px; border-radius: .5rem; box-shadow: none; }
 .lw-budget label { font-size: .85rem; text-transform: none; }
 @media (max-width: 680px) {
+  .lw-table-empty thead { display: none; }
   .lw-shell { gap: 1rem; }
   .lw-actions, .lw-plan-options { grid-template-columns: 1fr; }
   .lw-action { grid-template-columns: auto 1fr auto; gap: .75rem; padding: .85rem 1rem; }

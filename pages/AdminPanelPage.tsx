@@ -180,7 +180,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
     const visibleLicenses = licenses.filter(l => (!licenseStatus || statusLabel(l.payment_status) === licenseStatus) &&
         matchesSearch(licenseQuery, l.id, l.user_email, l.schedule_name, l.payment_method));
     const visibleTickets = tickets.filter(t => (!ticketStatus || t.status === ticketStatus) &&
-        matchesSearch(ticketQuery, t.id, t.userEmail, t.subject, t.description));
+        matchesSearch(ticketQuery, t.id, t.userId, t.userEmail, t.subject, t.description));
 
     return (
         <div className="license-workspace flex-1 min-h-[calc(100vh-64px)] overflow-y-auto">
@@ -241,7 +241,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                         </div>
                         <AdminFilters query={licenseQuery} onQuery={setLicenseQuery} value={licenseStatus} onValue={setLicenseStatus}
                             placeholder="Buscar por e-mail, horário ou ID" allLabel="Todos os status" options={licenseStatuses.map(value => ({ value, label: value }))} />
-                        {!error && <div className="overflow-x-auto">
+                        {!error && <div className={`overflow-x-auto ${loading || !visibleLicenses.length ? 'lw-table-empty' : ''}`}>
                             <table className="w-full text-left border-collapse text-sm">
                                 <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 font-semibold border-b border-gray-200 dark:border-gray-700 uppercase text-[11px] tracking-wider">
                                     <tr>
@@ -397,7 +397,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                         <AdminFilters query={ticketQuery} onQuery={setTicketQuery} value={ticketStatus} onValue={setTicketStatus}
                             placeholder="Buscar por usuário, assunto ou descrição" allLabel="Todos os status"
                             options={[{ value: 'aberto', label: 'Aberto' }, { value: 'em_andamento', label: 'Em andamento' }, { value: 'fechado', label: 'Fechado' }]} />
-                        {ticketError ? <p role="alert" className="lw-empty">{ticketError}</p> : <div className="overflow-x-auto">
+                        {ticketError ? <p role="alert" className="lw-empty">{ticketError}</p> : <div className={`overflow-x-auto ${loadingTickets || !visibleTickets.length ? 'lw-table-empty' : ''}`}>
                             <table className="w-full text-left border-collapse text-sm">
                                 <thead className="bg-gray-50 dark:bg-gray-800/60 text-gray-500 dark:text-gray-400 font-semibold border-b border-gray-200 dark:border-gray-700 uppercase text-[11px] tracking-wider">
                                     <tr>
@@ -497,26 +497,27 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
             {/* Approval Modal */}
             {selectedLicense && (
                 <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200">
-                    <div className="bg-white dark:bg-gray-900 w-full max-w-md rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95">
-                        <div className="bg-green-600 p-5 text-white flex justify-between items-center">
+                    <div className="lw-surface w-full max-w-md overflow-hidden" role="dialog" aria-modal="true" aria-label="Aprovar licença">
+                        <div className="bg-[#152c52] p-5 text-white flex justify-between items-center">
                             <h2 className="text-xl font-bold flex items-center gap-2">
                                 <span className="material-symbols-outlined">verified</span>
                                 Aprovar Licença
                             </h2>
-                            <button onClick={() => setSelectedLicense(null)} className="hover:bg-green-700 rounded-full p-1 transition-colors">
+                            <button aria-label="Fechar" onClick={() => setSelectedLicense(null)} className="hover:bg-white/10 rounded-full p-1 transition-colors">
                                 <span className="material-symbols-outlined">close</span>
                             </button>
                         </div>
 
                         <div className="p-6 space-y-5">
-                            <div className="bg-green-50 dark:bg-green-900/20 p-4 rounded-xl text-green-800 dark:text-green-300 border border-green-200">
+                            <div className="bg-blue-50 dark:bg-blue-950/40 p-4 rounded-xl text-blue-900 dark:text-blue-200">
                                 <p className="text-sm">Você está prestes a aprovar a licença de <strong>{selectedLicense.classes_amount} turmas</strong> para o cliente:</p>
                                 <p className="font-black text-lg mt-1">{selectedLicense.user_email}</p>
                             </div>
 
                             <div className="space-y-2">
-                                <label className="text-sm font-bold text-gray-700 dark:text-gray-300 ml-1">Válido até (Data de Expiração):</label>
+                                <label htmlFor="approval-expiry" className="text-sm font-bold text-gray-700 dark:text-gray-300 ml-1">Válido até</label>
                                 <input
+                                    id="approval-expiry"
                                     type="date"
                                     value={validUntilInput}
                                     onChange={(e) => setValidUntilInput(e.target.value)}
@@ -530,7 +531,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                             <Button variant="ghost" onClick={() => setSelectedLicense(null)} className="text-gray-600" disabled={isApproving}>
                                 Cancelar
                             </Button>
-                            <Button onClick={handleApproveSubmit} className="bg-green-600 hover:bg-green-700 shadow-lg px-6" disabled={isApproving}>
+                            <Button onClick={handleApproveSubmit} className="px-6" disabled={isApproving}>
                                 {isApproving ? 'Processando...' : 'Confirmar Aprovação'}
                             </Button>
                         </div>

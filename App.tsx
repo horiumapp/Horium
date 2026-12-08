@@ -9,11 +9,10 @@ import { authService } from './services/authService';
 import { supabase } from './services/supabaseClient';
 import { audio } from './services/audioService';
 import { adminLicenseService } from './services/adminLicenseService';
-import { Modal } from './components/ui/Modal';
-import { Button } from './components/ui/Button';
 import { businessToday, isBusinessDateExpired } from './utils/businessDate';
 
 const LoginPage = lazy(() => import('./pages/LoginPage'));
+const ResetPasswordForm = lazy(() => import('./components/auth/ResetPasswordForm'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const SetupWizard = lazy(() => import('./pages/SetupWizard'));
 const ProcessingPage = lazy(() => import('./pages/ProcessingPage'));
@@ -48,9 +47,6 @@ const App: React.FC = () => {
   const [generationProgress, setGenerationProgress] = useState(0);
   const [generationMessage, setGenerationMessage] = useState('');
   const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
-  const [newPasswordInput, setNewPasswordInput] = useState('');
-  const [isResettingPassword, setIsResettingPassword] = useState(false);
-  const [resetPasswordFeedback, setResetPasswordFeedback] = useState<string | null>(null);
 
   const handleSetMuted = (muted: boolean) => {
     setIsMuted(muted);
@@ -635,6 +631,14 @@ const App: React.FC = () => {
 
   const renderContent = () => {
     if (loading) return <PageLoader />;
+    if (showResetPasswordModal) return <ResetPasswordForm
+      onCancel={() => setShowResetPasswordModal(false)}
+      onComplete={() => {
+        setShowResetPasswordModal(false);
+        window.history.replaceState(null, '', window.location.origin);
+        setView(AppView.DASHBOARD);
+      }}
+    />;
 
     if (!session || currentView === AppView.LOGIN) {
       return <LoginPage onLogin={handleLogin} />;
@@ -716,7 +720,7 @@ const App: React.FC = () => {
         audio.playClick();
         setView(v);
       }}
-      hideNav={!session || currentView === AppView.LOGIN}
+      hideNav={showResetPasswordModal || !session || currentView === AppView.LOGIN}
       onLogout={handleLogout}
       isMuted={isMuted}
       setIsMuted={handleSetMuted}
@@ -751,88 +755,6 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {/* Modal de Redefinição de Senha (Password Recovery) */}
-      <Modal
-        isOpen={showResetPasswordModal}
-        onClose={() => setShowResetPasswordModal(false)}
-        size="md"
-      >
-        <div className="p-6 space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="size-12 bg-primary/10 text-primary rounded-full flex items-center justify-center">
-              <span className="material-symbols-outlined text-2xl">lock_reset</span>
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-gray-900 dark:text-white">Redefinir Senha</h2>
-              <p className="text-xs text-gray-500">Crie uma nova senha para sua conta Horium.</p>
-            </div>
-          </div>
-
-          {resetPasswordFeedback && (
-            <div className={`p-3 rounded-lg text-xs font-bold ${resetPasswordFeedback.includes('sucesso') ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
-              {resetPasswordFeedback}
-            </div>
-          )}
-
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (newPasswordInput.length < 8) {
-                setResetPasswordFeedback('A nova senha deve ter pelo menos 8 caracteres.');
-                return;
-              }
-              setIsResettingPassword(true);
-              setResetPasswordFeedback(null);
-              try {
-                await authService.updatePassword(newPasswordInput);
-                setResetPasswordFeedback('Senha redefinida com sucesso! Redirecionando...');
-                setTimeout(() => {
-                  setShowResetPasswordModal(false);
-                  setNewPasswordInput('');
-                  setResetPasswordFeedback(null);
-                  if (window.location.hash || window.location.pathname.includes('reset-password')) {
-                    window.history.replaceState(null, '', window.location.origin);
-                  }
-                  setView(AppView.DASHBOARD);
-                }, 1500);
-              } catch (err: any) {
-                setResetPasswordFeedback(authService.translateError(err));
-              } finally {
-                setIsResettingPassword(false);
-              }
-            }}
-            className="space-y-4"
-          >
-            <div>
-              <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 uppercase mb-1">Nova Senha</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={newPasswordInput}
-                onChange={(e) => setNewPasswordInput(e.target.value)}
-                placeholder="Mínimo de 8 caracteres"
-                className="w-full h-11 px-3 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg text-sm outline-none focus:border-primary"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setShowResetPasswordModal(false)}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                isLoading={isResettingPassword}
-              >
-                Salvar Nova Senha
-              </Button>
-            </div>
-          </form>
-        </div>
-      </Modal>
     </Layout>
   );
 };
