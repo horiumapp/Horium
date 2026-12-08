@@ -199,4 +199,134 @@ describe('Engine invariants', () => {
     expect(result.failures.some(f => f.details && f.details.length > 20)).toBe(true);
     assertNoDoubleBooking(result.fixedLessons);
   });
+
+  it('encaixa a última aula trocando o professor preso em outra turma', async () => {
+    const only = ['Segunda'];
+    const result = await runGeneratorEngine(baseSetup({
+      weekConfig: {
+        activeDays: only,
+        startHour: 7,
+        startMinute: 0,
+        durationMinute: 50,
+        lessonsPerDayGlobal: 2,
+        intervals: [],
+      },
+      schedule: only.map(day => ({
+        day,
+        slots: [0, 1].map(i => ({
+          id: `${day}-${i}`,
+          start: `${7 + i}:00`,
+          end: `${8 + i}:00`,
+          type: 'AULA' as const,
+        })),
+      })),
+      subjects: [
+        { id: 'por', name: 'Português', shortName: 'POR', color: '#1259bd' },
+        { id: 'mat', name: 'Matemática', shortName: 'MAT', color: '#0d9488' },
+        { id: 'lin', name: 'Linguagem', shortName: 'LIN', color: '#b45309' },
+        { id: 'geo', name: 'Geografia', shortName: 'GEO', color: '#0f766e' },
+      ],
+      classes: [
+        { id: 'a', name: '3º', subjects: ['por', 'mat'], lessonsPerSubject: { por: 1, mat: 1 } },
+        { id: 'b', name: '2º', subjects: ['lin', 'geo'], lessonsPerSubject: { lin: 1, geo: 1 } },
+      ],
+      teachers: [
+        {
+          id: 'aline',
+          name: 'Aline',
+          subjects: ['por', 'lin'],
+          classAssignments: {
+            por: { a: 'OBRIGATORIAMENTE' },
+            lin: { b: 'OBRIGATORIAMENTE' },
+          },
+        },
+        {
+          id: 'jack',
+          name: 'Jack',
+          subjects: ['mat'],
+          availability: { '0-1': 'ND' },
+          classAssignments: { mat: { a: 'OBRIGATORIAMENTE' } },
+        },
+        {
+          id: 'vitoria',
+          name: 'Vitória',
+          subjects: ['geo'],
+          availability: { '0-0': 'ND' },
+          classAssignments: { geo: { b: 'OBRIGATORIAMENTE' } },
+        },
+      ],
+      generalGrouping: 'Agrupar no máximo 2 aulas por dia SEGUIDAS',
+    } as any));
+
+    expect(result.failures).toHaveLength(0);
+    expect(result.fixedLessons).toHaveLength(4);
+    assertNoDoubleBooking(result.fixedLessons);
+    const at = (classId: string, slot: number) => result.fixedLessons.find(lesson => lesson.classId === classId && lesson.slotIndex === slot);
+    expect(at('a', 0)?.teacherId).toBe('jack');
+    expect(at('a', 1)?.teacherId).toBe('aline');
+    expect(at('b', 0)?.teacherId).toBe('aline');
+    expect(at('b', 1)?.teacherId).toBe('vitoria');
+  });
+
+  it('resolve o ciclo em que o ocupante também não pode ir ao buraco', async () => {
+    const only = ['Segunda'];
+    const result = await runGeneratorEngine(baseSetup({
+      weekConfig: {
+        activeDays: only,
+        startHour: 7,
+        startMinute: 0,
+        durationMinute: 50,
+        lessonsPerDayGlobal: 3,
+        intervals: [],
+      },
+      schedule: only.map(day => ({
+        day,
+        slots: [0, 1, 2].map(i => ({
+          id: `${day}-${i}`,
+          start: `${7 + i}:00`,
+          end: `${8 + i}:00`,
+          type: 'AULA' as const,
+        })),
+      })),
+      subjects: [
+        { id: 'soc', name: 'Sociologia', shortName: 'SOC', color: '#1259bd' },
+        { id: 'his', name: 'História', shortName: 'HIS', color: '#0d9488' },
+        { id: 'ing', name: 'Inglês', shortName: 'ING', color: '#b45309' },
+      ],
+      classes: [
+        { id: 'a', name: '1º', subjects: ['soc', 'his', 'ing'], lessonsPerSubject: { soc: 1, his: 1, ing: 1 } },
+      ],
+      teachers: [
+        {
+          id: 'gleugila',
+          name: 'Gleugila',
+          subjects: ['soc'],
+          availability: { '0-0': 'ND', '0-2': 'ND' },
+          classAssignments: { soc: { a: 'OBRIGATORIAMENTE' } },
+        },
+        {
+          id: 'pastar',
+          name: 'Pastar',
+          subjects: ['his'],
+          availability: { '0-2': 'ND' },
+          classAssignments: { his: { a: 'OBRIGATORIAMENTE' } },
+        },
+        {
+          id: 'rogerio',
+          name: 'Rogerio',
+          subjects: ['ing'],
+          classAssignments: { ing: { a: 'OBRIGATORIAMENTE' } },
+        },
+      ],
+      generalGrouping: 'Agrupar no máximo 2 aulas por dia SEGUIDAS',
+    } as any));
+
+    expect(result.failures).toHaveLength(0);
+    expect(result.fixedLessons).toHaveLength(3);
+    assertNoDoubleBooking(result.fixedLessons);
+    const at = (slot: number) => result.fixedLessons.find(lesson => lesson.slotIndex === slot);
+    expect(at(0)?.teacherId).toBe('pastar');
+    expect(at(1)?.teacherId).toBe('gleugila');
+    expect(at(2)?.teacherId).toBe('rogerio');
+  });
 });

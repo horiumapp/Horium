@@ -315,7 +315,9 @@ export async function runGeneratorEngine(
 
     const calculateScore = (fixed: FixedLesson[], fails: SchedulingFailure[]) => {
         // Hard: falhas não alocadas. Cada failure já é 1 aula; não multiplicar pela carga semanal.
-        let score = (data.classes.length * 100) - (fails.length * 100000);
+        // Uma aula de fora pesa mais do que vários desvios de agrupamento:
+        // a busca prefere fechar a carga e só depois escolhe a grade mais limpa.
+        let score = (data.classes.length * 100) - (fails.length * 1000000);
         score += fixed.length * 500;
 
         const teacherLessons: Record<string, FixedLesson[]> = {};
@@ -1571,7 +1573,7 @@ export async function runGeneratorEngine(
                             teacherName: teacherById.get(failedBlock.assignment.teacherId)?.name,
                             className: classById.get(failedBlock.assignment.classId)?.name,
                             subjectName: subjectById.get(failedBlock.assignment.subjectId)?.name,
-                            requested: failedBlock.assignment.lessons,
+                            requested: 1,
                         }));
                     }
                 }
@@ -2129,6 +2131,314 @@ export async function runGeneratorEngine(
             return true;
         };
 
+        // Troca dirigida: o buraco da turma está num tempo em que o professor dá aula
+        // em outra sala, ou o tempo livre dele está ocupado por alguém que também
+        // está preso. Um swap na turma do bloqueio libera o encaixe sem varrer a escola inteira.
+        const tryConflictSwap = (lessonToPlace: FixedLesson, relaxGrouping: boolean): boolean => {
+            const classId = lessonToPlace.classId;
+            const teacherId = lessonToPlace.teacherId;
+            const ci = classIdx.get(classId);
+            const ti = teacherIdx.get(teacherId);
+            if (ci === undefined || ti === undefined) return false;
+
+            const holes: { di: number; slot: number }[] = [];
+            for (let di = 0; di < nDays; di++) {
+                for (let slot = 0; slot < slotsPerDay; slot++) {
+                    if (classNd[cOff(ci, di)] & (1 << slot)) continue;
+                    if (classOcc[cPos(ci, di, slot)]) continue;
+                    holes.push({ di, slot });
+                }
+            }
+            if (holes.length === 0) return false;
+
+            const shuffle = <T,>(items: T[]): T[] => {
+                for (let i = items.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    const swap = items[i];
+                    items[i] = items[j];
+                    items[j] = swap;
+                }
+                return items;
+            };
+            shuffle(holes);
+
+            const groupingOk = (lesson: FixedLesson, day: string, slot: number, ignore: FixedLesson[]) => {
+                if (relaxGrouping) return true;
+                return respectsGrouping(lesson.teacherId, lesson.classId, lesson.subjectId, day, slot, ignore);
+            };
+
+            const freeing = new Set<string>();
+            const freeTeacherAt = (
+                busyTeacherId: string,
+                day: string,
+                slot: number,
+                protect: FixedLesson[],
+                depth: number
+            ): boolean => {
+                const di = dayIndex.get(day);
+                const bti = teacherIdx.get(busyTeacherId);
+                if (di === undefined || bti === undefined || slot < 0 || slot >= slotsPerDay) return false;
+                if (teacherNd[tOff(bti, di)] & (1 << slot)) return false;
+                if (!teacherOcc[tPos(bti, di, slot)]) return true;
+
+                const key = `${busyTeacherId}|${day}|${slot}`;
+                if (freeing.has(key)) return false;
+                freeing.add(key);
+                const snap = copyState();
+                let freed = false;
+                try {
+                    const busy = teacherOcc[tPos(bti, di, slot)];
+                    if (!busy || protect.includes(busy) || pinnedSlots.has(`${busy.classId}|${busy.day}|${busy.slotIndex}`)) {
+                        return false;
+                    }
+                    const bci = classIdx.get(busy.classId);
+                    if (bci === undefined) return false;
+
+                    const destinations: { d2: number; s2: number }[] = [];
+                    for (let d2 = 0; d2 < nDays; d2++) {
+                        for (let s2 = 0; s2 < slotsPerDay; s2++) {
+                            if (d2 === di && s2 === slot) continue;
+                            destinations.push({ d2, s2 });
+                        }
+                    }
+                    shuffle(destinations);
+
+                    for (const dest of destinations) {
+                        if (classOcc[cPos(bci, dest.d2, dest.s2)]) continue;
+                        if (classNd[cOff(bci, dest.d2)] & (1 << dest.s2)) continue;
+                        const destDay = originalDays[dest.d2];
+                        if (!teacherCanUseIgnoring(busyTeacherId, destDay, dest.s2, [busy])) continue;
+                        if (!groupingOk(busy, destDay, dest.s2, [busy])) continue;
+                        busy.day = destDay;
+                        busy.slotIndex = dest.s2;
+                        rebuildBoard();
+                        freed = true;
+                        return true;
+                    }
+
+                    for (const dest of destinations) {
+                        const other = classOcc[cPos(bci, dest.d2, dest.s2)];
+                        if (!other || other === busy || other.teacherId === busy.teacherId) continue;
+                        if (protect.includes(other) || pinnedSlots.has(`${other.classId}|${other.day}|${other.slotIndex}`)) continue;
+                        const canBusyTakeOther = () => teacherCanUseIgnoring(busy.teacherId, other.day, other.slotIndex, [busy, other]);
+                        const canOtherTakeBusy = () => teacherCanUseIgnoring(other.teacherId, busy.day, busy.slotIndex, [busy, other]);
+                        if (!canBusyTakeOther()) continue;
+                        if (!canOtherTakeBusy() && depth > 0) {
+                            const otherDi = dayIndex.get(busy.day);
+                            const otherTi = teacherIdx.get(other.teacherId);
+                            const blocked = otherDi !== undefined && otherTi !== undefined
+                                ? teacherOcc[tPos(otherTi, otherDi, busy.slotIndex)]
+                                : undefined;
+                            const otherNd = otherDi !== undefined && otherTi !== undefined
+                                ? (teacherNd[tOff(otherTi, otherDi)] & (1 << busy.slotIndex)) !== 0
+                                : true;
+                            if (blocked && !otherNd) {
+                                freeTeacherAt(other.teacherId, busy.day, busy.slotIndex, protect.concat(busy, other), depth - 1);
+                            }
+                        }
+                        if (!canBusyTakeOther() || !canOtherTakeBusy()) continue;
+                        if (!groupingOk(busy, other.day, other.slotIndex, [busy, other])) continue;
+                        if (!groupingOk(other, busy.day, busy.slotIndex, [busy, other])) continue;
+                        const otherDay = other.day;
+                        const otherSlot = other.slotIndex;
+                        other.day = busy.day;
+                        other.slotIndex = busy.slotIndex;
+                        busy.day = otherDay;
+                        busy.slotIndex = otherSlot;
+                        rebuildBoard();
+                        freed = true;
+                        return true;
+                    }
+                    return false;
+                } finally {
+                    freeing.delete(key);
+                    if (!freed) restoreState(snap);
+                }
+            };
+
+            const placeAt = (day: string, slot: number) => {
+                const placed: FixedLesson = { ...lessonToPlace, day, slotIndex: slot };
+                currentFixed.push(placed);
+                placeLesson(placed);
+            };
+
+            for (const hole of holes) {
+                const day = originalDays[hole.di];
+                if (teacherNd[tOff(ti, hole.di)] & (1 << hole.slot)) continue;
+                if (!teacherCanUse(teacherId, day, hole.slot)) continue;
+                if (!groupingOk(lessonToPlace, day, hole.slot, [])) continue;
+                placeAt(day, hole.slot);
+                return true;
+            }
+
+            for (const hole of holes) {
+                const day = originalDays[hole.di];
+                if (teacherNd[tOff(ti, hole.di)] & (1 << hole.slot)) continue;
+                const snap = copyState();
+                if (freeTeacherAt(teacherId, day, hole.slot, [], 1)
+                    && !classOcc[cPos(ci, hole.di, hole.slot)]
+                    && teacherCanUse(teacherId, day, hole.slot)
+                    && groupingOk(lessonToPlace, day, hole.slot, [])) {
+                    placeAt(day, hole.slot);
+                    return true;
+                }
+                restoreState(snap);
+            }
+
+            const classSlots: { di: number; slot: number }[] = [];
+            for (let di = 0; di < nDays; di++) {
+                for (let slot = 0; slot < slotsPerDay; slot++) classSlots.push({ di, slot });
+            }
+            shuffle(classSlots);
+
+            for (const spot of classSlots) {
+                const occ = classOcc[cPos(ci, spot.di, spot.slot)];
+                if (!occ || pinnedSlots.has(`${occ.classId}|${occ.day}|${occ.slotIndex}`)) continue;
+                if (teacherNd[tOff(ti, spot.di)] & (1 << spot.slot)) continue;
+                const day = originalDays[spot.di];
+                for (const hole of holes) {
+                    const holeDay = originalDays[hole.di];
+                    const snap = copyState();
+                    let teacherReady = teacherCanUseIgnoring(teacherId, day, spot.slot, [occ]);
+                    if (!teacherReady) teacherReady = freeTeacherAt(teacherId, day, spot.slot, [occ], 1);
+                    if (!teacherReady || !teacherCanUseIgnoring(teacherId, day, spot.slot, [occ])) {
+                        restoreState(snap);
+                        continue;
+                    }
+                    let occupantReady = teacherCanUseIgnoring(occ.teacherId, holeDay, hole.slot, [occ]);
+                    if (!occupantReady) occupantReady = freeTeacherAt(occ.teacherId, holeDay, hole.slot, [occ], 1);
+                    if (!occupantReady || !teacherCanUseIgnoring(occ.teacherId, holeDay, hole.slot, [occ])) {
+                        restoreState(snap);
+                        continue;
+                    }
+                    if (classOcc[cPos(ci, hole.di, hole.slot)]) {
+                        restoreState(snap);
+                        continue;
+                    }
+                    const originDay = occ.day;
+                    const originSlot = occ.slotIndex;
+                    occ.day = holeDay;
+                    occ.slotIndex = hole.slot;
+                    rebuildBoard();
+                    const slotFree = !classOcc[cPos(ci, spot.di, spot.slot)];
+                    const teacherFree = teacherCanUse(teacherId, day, spot.slot);
+                    const groupingFits = groupingOk(lessonToPlace, day, spot.slot, [])
+                        && groupingOk(occ, holeDay, hole.slot, [occ]);
+                    if (slotFree && teacherFree && groupingFits) {
+                        placeAt(day, spot.slot);
+                        return true;
+                    }
+                    occ.day = originDay;
+                    occ.slotIndex = originSlot;
+                    restoreState(snap);
+                }
+            }
+
+            // O ocupante do único horário livre não pode ir ao buraco (ND).
+            // Um terceiro professor da turma assume o buraco e abre o lugar dele.
+            if (holes.length > 0 && holes.length <= 3) {
+                const teacherIsNd = (id: string, di: number, slot: number) => {
+                    const idx = teacherIdx.get(id);
+                    return idx === undefined || (teacherNd[tOff(idx, di)] & (1 << slot)) !== 0;
+                };
+                type Cycle = {
+                    spotDi: number;
+                    spotSlot: number;
+                    destDi: number;
+                    destSlot: number;
+                    holeDi: number;
+                    holeSlot: number;
+                    occ: FixedLesson;
+                    other: FixedLesson;
+                    cost: number;
+                };
+                const cycles: Cycle[] = [];
+                for (const spot of classSlots) {
+                    const occ = classOcc[cPos(ci, spot.di, spot.slot)];
+                    if (!occ || pinnedSlots.has(`${occ.classId}|${occ.day}|${occ.slotIndex}`)) continue;
+                    if (teacherIsNd(teacherId, spot.di, spot.slot)) continue;
+                    for (let destDi = 0; destDi < nDays; destDi++) {
+                        for (let destSlot = 0; destSlot < slotsPerDay; destSlot++) {
+                            if (destDi === spot.di && destSlot === spot.slot) continue;
+                            const other = classOcc[cPos(ci, destDi, destSlot)];
+                            if (!other || other === occ || other.teacherId === occ.teacherId) continue;
+                            if (pinnedSlots.has(`${other.classId}|${other.day}|${other.slotIndex}`)) continue;
+                            if (teacherIsNd(occ.teacherId, destDi, destSlot)) continue;
+                            for (const hole of holes) {
+                                if (teacherIsNd(other.teacherId, hole.di, hole.slot)) continue;
+                                const spotDay = originalDays[spot.di];
+                                const destDay = originalDays[destDi];
+                                const holeDay = originalDays[hole.di];
+                                const placingOk = teacherCanUseIgnoring(teacherId, spotDay, spot.slot, [occ]);
+                                const occOk = teacherCanUseIgnoring(occ.teacherId, destDay, destSlot, [occ, other]);
+                                const otherOk = teacherCanUseIgnoring(other.teacherId, holeDay, hole.slot, [other]);
+                                cycles.push({
+                                    spotDi: spot.di,
+                                    spotSlot: spot.slot,
+                                    destDi,
+                                    destSlot,
+                                    holeDi: hole.di,
+                                    holeSlot: hole.slot,
+                                    occ,
+                                    other,
+                                    cost: (placingOk ? 0 : 1) + (occOk ? 0 : 1) + (otherOk ? 0 : 1),
+                                });
+                            }
+                        }
+                    }
+                }
+                cycles.sort((a, b) => a.cost - b.cost);
+                let freedTries = 0;
+                for (const cycle of cycles) {
+                    const spotDay = originalDays[cycle.spotDi];
+                    const destDay = originalDays[cycle.destDi];
+                    const holeDay = originalDays[cycle.holeDi];
+                    if (cycle.cost === 0 && !(
+                        groupingOk(lessonToPlace, spotDay, cycle.spotSlot, [])
+                        && groupingOk(cycle.occ, destDay, cycle.destSlot, [cycle.occ, cycle.other])
+                        && groupingOk(cycle.other, holeDay, cycle.holeSlot, [cycle.occ, cycle.other])
+                    )) continue;
+                    if (cycle.cost > 0) {
+                        if (freedTries >= 16) break;
+                        freedTries++;
+                    }
+                    const snap = copyState();
+                    let ready = teacherCanUseIgnoring(teacherId, spotDay, cycle.spotSlot, [cycle.occ]);
+                    if (!ready) ready = freeTeacherAt(teacherId, spotDay, cycle.spotSlot, [cycle.occ, cycle.other], 1)
+                        && teacherCanUseIgnoring(teacherId, spotDay, cycle.spotSlot, [cycle.occ]);
+                    if (ready) {
+                        ready = teacherCanUseIgnoring(cycle.occ.teacherId, destDay, cycle.destSlot, [cycle.occ, cycle.other]);
+                        if (!ready) ready = freeTeacherAt(cycle.occ.teacherId, destDay, cycle.destSlot, [cycle.occ, cycle.other], 1)
+                            && teacherCanUseIgnoring(cycle.occ.teacherId, destDay, cycle.destSlot, [cycle.occ, cycle.other]);
+                    }
+                    if (ready) {
+                        ready = teacherCanUseIgnoring(cycle.other.teacherId, holeDay, cycle.holeSlot, [cycle.other]);
+                        if (!ready) ready = freeTeacherAt(cycle.other.teacherId, holeDay, cycle.holeSlot, [cycle.occ, cycle.other], 1)
+                            && teacherCanUseIgnoring(cycle.other.teacherId, holeDay, cycle.holeSlot, [cycle.other]);
+                    }
+                    const occNow = classOcc[cPos(ci, cycle.spotDi, cycle.spotSlot)];
+                    const otherNow = classOcc[cPos(ci, cycle.destDi, cycle.destSlot)];
+                    const holeBusy = classOcc[cPos(ci, cycle.holeDi, cycle.holeSlot)];
+                    const groupingFits = groupingOk(lessonToPlace, spotDay, cycle.spotSlot, [])
+                        && groupingOk(cycle.occ, destDay, cycle.destSlot, [cycle.occ, cycle.other])
+                        && groupingOk(cycle.other, holeDay, cycle.holeSlot, [cycle.occ, cycle.other]);
+                    if (ready && occNow === cycle.occ && otherNow === cycle.other && !holeBusy && groupingFits) {
+                        cycle.other.day = holeDay;
+                        cycle.other.slotIndex = cycle.holeSlot;
+                        cycle.occ.day = destDay;
+                        cycle.occ.slotIndex = cycle.destSlot;
+                        rebuildBoard();
+                        if (!classOcc[cPos(ci, cycle.spotDi, cycle.spotSlot)] && teacherCanUse(teacherId, spotDay, cycle.spotSlot)) {
+                            placeAt(spotDay, cycle.spotSlot);
+                            return true;
+                        }
+                    }
+                    restoreState(snap);
+                }
+            }
+            return false;
+        };
+
         if (missing.length > 0) {
             const classesToRepair = [...new Set(missing.map(item => item.assignment.classId))];
             for (const classId of classesToRepair) rematchClass(classId);
@@ -2156,7 +2466,11 @@ export async function runGeneratorEngine(
                 };
                 const placed = tryIntraClassEjectionChain(singleLesson, 8, true)
                     || tryInterClassRelocation(singleLesson)
-                    || forcePlace(singleLesson);
+                    || forcePlace(singleLesson)
+                    || (missing.length <= 16 && (
+                        tryConflictSwap(singleLesson, false)
+                        || tryConflictSwap(singleLesson, true)
+                    ));
                 if (!placed) {
                     const key = `${failedBlock.assignment.teacherId}|${failedBlock.assignment.classId}|${failedBlock.assignment.subjectId}`;
                     failedAssignmentWeights[key] = (failedAssignmentWeights[key] || 0) + 20;
@@ -2187,7 +2501,7 @@ export async function runGeneratorEngine(
                         teacherName: teacherById.get(failedBlock.assignment.teacherId)?.name,
                         className: classById.get(failedBlock.assignment.classId)?.name,
                         subjectName: subjectById.get(failedBlock.assignment.subjectId)?.name,
-                        requested: failedBlock.assignment.lessons,
+                        requested: 1,
                     }));
                 }
             }
@@ -2201,10 +2515,11 @@ export async function runGeneratorEngine(
 
     let bestResult = { fixedLessons: [] as FixedLesson[], failures: [] as SchedulingFailure[], score: -Infinity };
     let stagnant = 0;
-    const numClasses = Math.max(1, data.classes.length);
     const maxIters = 400; // Explora até 400 iterações com GRASP e cadeias de ejeção
     const startTime = Date.now();
-    const maxTimeBudgetMs = 15000; // Máximo de 15 segundos para tempo de resposta interativo garantido
+    const completeBudgetMs = 15000;
+    // Com aulas ainda de fora, continua a busca além da grade já completa.
+    const conflictBudgetMs = 28000;
 
     if (onProgress) {
         onProgress(5, "Iniciando motor de balanceamento pedagógico...");
@@ -2221,9 +2536,15 @@ export async function runGeneratorEngine(
             throwIfGeneratorAborted(signal);
         }
 
-        // Encerra caso exceda o tempo de busca
-        if (iter > 15 && (Date.now() - startTime) > maxTimeBudgetMs) {
-            if (onProgress) onProgress(100, "Grade ideal otimizada e finalizada!");
+        // Grade incompleta ganha mais tempo. O limite fica abaixo do timeout de 45s do worker.
+        const unresolved = bestResult.score === -Infinity || bestResult.failures.length > 0;
+        const budget = unresolved ? conflictBudgetMs : completeBudgetMs;
+        if (iter > 8 && (Date.now() - startTime) > budget) {
+            if (onProgress) {
+                onProgress(100, unresolved
+                    ? "Busca encerrada. A grade ficou com o menor número de conflitos encontrado."
+                    : "Grade ideal otimizada e finalizada!");
+            }
             break;
         }
 
@@ -2260,7 +2581,9 @@ export async function runGeneratorEngine(
     throwIfGeneratorAborted(signal);
 
     if (onProgress) {
-        onProgress(100, "Grade gerada com sucesso!");
+        onProgress(100, bestResult.failures.length === 0
+            ? "Grade gerada com sucesso!"
+            : "Grade gerada com o menor número de conflitos encontrado.");
     }
 
     return { fixedLessons: bestResult.fixedLessons, failures: bestResult.failures };
