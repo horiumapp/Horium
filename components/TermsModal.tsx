@@ -1,7 +1,5 @@
 
-import React from 'react';
-import { Modal } from './ui/Modal';
-import { Button } from './ui/Button';
+import React, { useEffect, useRef } from 'react';
 
 interface TermsModalProps {
     isOpen: boolean;
@@ -16,40 +14,18 @@ export const TermsModal: React.FC<TermsModalProps> = ({
     onAccept,
     onDecline
 }) => {
+    const ref = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        const dialog = ref.current;
+        if (isOpen && dialog && !dialog.open) dialog.showModal();
+        return () => { if (dialog?.open) dialog.close(); };
+    }, [isOpen]);
+    if (!isOpen) return null;
     return (
-        <Modal
-            isOpen={isOpen}
-            onClose={onClose}
-            title="TERMO DE ADESÃO AO CONTRATO DE LICENCIAMENTO DE USO DE SISTEMA EM WEBSITE"
-            size="lg"
-            headerColor="bg-primary"
-        >
-            <div className="p-8 text-gray-700 dark:text-gray-300 leading-relaxed text-sm">
-                <div className="space-y-6 max-h-[60vh] overflow-y-auto pr-4 custom-scrollbar mb-8">
-                    <section>
-                        <h4 className="font-black text-lg text-gray-900 dark:text-white mb-3">1 – Definição do Serviço</h4>
-                        <p>1.1. O Site horium.com, designado neste como horium, é um sistema 100% online de um serviço de processamento de dados inseridos pelo usuário para obtenção de uma grade de horário escolar. A partir da quantidade de turmas, professores, horários, grade curricular e restrições, o sistema executa combinações até chegar a uma versão que satisfaça as necessidades do Usuário.</p>
-                        <p className="mt-2">1.2. O serviço prestado pelo Horium é oferecido por meio da plataforma WEB a qual é encontrada no Site e funciona mediante conexão à Internet.</p>
-                    </section>
-
-                    <section>
-                        <h4 className="font-black text-lg text-gray-900 dark:text-white mb-3">2 - Cadastro</h4>
-                        <p>2.1. Para a contratação dos Serviços é necessário que o Usuário realize um cadastro onde forneça voluntariamente informações sobre si, tais como: nome, sobrenome, e-mail, login, senha, nome da empresa o qual faz parte, telefone e outras informações necessárias (as “Informações Pessoais”). O Usuário declara que as Informações Pessoais fornecidas são fiéis e verdadeiras e compromete-se a manter seus dados sempre atualizados.</p>
-                        <p className="mt-2">2.2. A conta é pessoal e poderá ser acessada unicamente mediante a utilização do login e senha criados pelo próprio Usuário no momento do cadastro, sendo o único e exclusivo responsável por manter o sigilo de seu login e senha.</p>
-                        <p className="mt-2 text-primary font-bold">2.3. Após o cadastro, o Usuário já terá acesso ao Sistema através do login e senha escolhidos, porém de forma limitada, mas gratuita.</p>
-                    </section>
-
-                    <section>
-                        <h4 className="font-black text-lg text-gray-900 dark:text-white mb-3">3. Planos de Assinatura</h4>
-                        <p>3.1. Os serviços poderão ser contratados mediante a assinatura de uma LICENÇA.</p>
-                        <p className="mt-2">3.2. A LICENÇA é composta por um NÚMERO MÁXIMO DE TURMAS e um TEMPO DE VALIDADE que podem ser escolhidos pelo Usuário.</p>
-                        <p className="mt-2 italic">A disponibilidade de cada um deles poderá variar a qualquer momento, e portanto a lista abaixo não é exaustiva...</p>
-                    </section>
-
-                    {/* Add remaining sections as needed or keep it concise as requested by user's provide text */}
-                    <div className="border-t border-gray-100 dark:border-gray-800 pt-6">
-                        <p className="font-bold mb-4">Texto Completo dos Termos:</p>
-                        <div className="bg-gray-50 dark:bg-gray-800/50 p-4 rounded-xl text-xs font-serif whitespace-pre-wrap italic opacity-80">
+        <dialog ref={ref} className="ha-terms" aria-labelledby="ha-terms-title" onCancel={e => { e.preventDefault(); onClose(); }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+            <section>
+                <header><h2 id="ha-terms-title">Termos de prestação de serviço</h2><button type="button" aria-label="Fechar termos" onClick={onClose}>×</button></header>
+                <article tabIndex={0}><h3>Termo de adesão ao contrato de licenciamento de uso de sistema em website</h3>
                             {`1 – Definição do Serviço
 1.1. O Site horium.com, designado neste como horium, é um sistema 100% online de um serviço de processamento de dados inseridos pelo usuário para obtenção de uma grade de horário escolar. A partir da quantidade de turmas, professores, horários, grade curricular e restrições, o sistema executa combinações até chegar a uma versão que satisfaça as necessidades do Usuário.
 1.2. O serviço prestado pelo Horium é oferecido por meio da plataforma WEB a qual é encontrada no Site e funciona mediante conexão à Internet.
@@ -130,27 +106,9 @@ export const TermsModal: React.FC<TermsModalProps> = ({
 10.3. A omissão ou tolerância do Horium em exigir o estrito cumprimento dos termos e condições aqui definidos não constituirá, em nenhuma hipótese, em novação ou renúncia, nem impedirá que o Horium cobre esses direitos a qualquer tempo.
 10.4. Estes Termos de Uso são regidos pelas leis da República Federativa do Brasil. Quaisquer dúvidas e situações não previstas nestes Termos de Uso serão primeiramente resolvidas pela Horium e, caso persistam, deverão ser solucionadas no foro da cidade de São Paulo, Estado de São Paulo, com renúncia de qualquer outro, por mais privilegiado que seja.
 10.5. Qualquer dúvida ou solicitação relacionada a estes Termos de Uso deverá ser enviada ao Horium por meio do e-mail horium.app@gmail.com.`}
-                        </div>
-                    </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-gray-100 dark:border-gray-800">
-                    <Button
-                        variant="primary"
-                        className="flex-1"
-                        onClick={onAccept}
-                    >
-                        Declaro que li e estou de acordo com os termos
-                    </Button>
-                    <Button
-                        variant="secondary"
-                        className="sm:w-auto"
-                        onClick={onDecline}
-                    >
-                        NÃO aceito os termos - Sair
-                    </Button>
-                </div>
-            </div>
-        </Modal>
+                </article>
+                <footer><button type="button" className="ha-link" onClick={onDecline}>Não aceito</button><button type="button" className="ha-action" onClick={onAccept}>Li e aceito os termos</button></footer>
+            </section>
+        </dialog>
     );
 };

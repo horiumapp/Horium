@@ -18,7 +18,7 @@ const TimetableResult: React.FC<TimetableResultProps> = ({
   activeLicenseStatus
 }) => {
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden">
+    <div className="tt-page min-w-0 flex-1 px-2 sm:px-5">
       <TimetableResultView
         data={data}
         setData={setData}

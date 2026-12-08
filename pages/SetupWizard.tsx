@@ -13,6 +13,7 @@ import { generateTimetable } from '../services/timetableGenerator';
 
 import { scheduleService } from '../services/scheduleService';
 import { audio } from '../services/audioService';
+import '../components/wizard/guided-workspace.css';
 
 interface SetupWizardProps {
   data: SetupData;
@@ -252,7 +253,7 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
           <Step1Identification
             data={data}
             setData={setData}
-            onNext={() => setStep(2)}
+            onNext={() => handleStepChange(2)}
           />
         );
       case 2:
@@ -344,23 +345,27 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
     { n: 5, title: 'Professores', icon: 'person' },
     { n: 6, title: 'Opções', icon: 'settings' },
     { n: 7, title: 'Processar', icon: 'bolt' },
-    { n: 8, title: 'GRADE', icon: 'calendar_view_week' }
+    { n: 8, title: 'Resultado', icon: 'calendar_view_week' }
   ];
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 pt-5 sm:pt-8 pb-16 sm:pb-20 overflow-visible">
-      {/* STEPS INDICATOR */}
-      <div className="mb-7 sm:mb-9 overflow-x-auto custom-scrollbar no-print">
-      <div className="min-w-[760px] flex justify-between px-3 relative overflow-visible py-1">
-        <div className="absolute top-1/2 left-0 w-full h-1 bg-gray-200 dark:bg-gray-800 -z-10 -translate-y-1/2 rounded-full"></div>
-        <div
-          className="absolute top-1/2 left-0 h-1 bg-primary -z-10 -translate-y-1/2 rounded-full transition-all duration-500"
-          style={{ width: `${((step - 1) / (steps.length - 1)) * 100}%` }}
-        ></div>
-
-        {steps.map((s) => (
+    <div className={`gw-workspace ${step === 8 ? 'gw-wide' : ''}`}>
+      <div className="gw-top no-print">
+        <div><p className="gw-kicker">Planejamento escolar</p><h1>Configuração da grade</h1></div>
+        {data.id && <div className="gw-save" role="status">
+          <span className="material-symbols-outlined" aria-hidden="true">cloud_sync</span>
+          <div>Salvamento automático
+            {data.updatedAt && !Number.isNaN(Date.parse(data.updatedAt)) && <small>Última sincronização: {new Date(data.updatedAt).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})}</small>}
+          </div>
+        </div>}
+      </div>
+      <div className="gw-layout">
+      <nav className="gw-guide no-print" aria-label="Etapas da configuração">
+        <div className="gw-guide-title"><span>Roteiro da grade</span><strong>{String(step).padStart(2, '0')} / 08</strong></div>
+        <div className="gw-meter"><i style={{width: `${step * 12.5}%`}} /></div>
+        <ol>{steps.map((s) => (
+          <li key={s.n}>
           <button
-            key={s.n}
             onClick={() => {
               if (s.n <= furthestStep) {
                 handleStepChange(s.n);
@@ -369,27 +374,16 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
             disabled={s.n > furthestStep}
             aria-current={step === s.n ? 'step' : undefined}
             aria-label={`Etapa ${s.n}: ${s.title}${step === s.n ? ', atual' : ''}`}
-            className={`flex min-w-[72px] flex-col items-center gap-2 group rounded-xl px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${s.n <= furthestStep ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}
+            className={`gw-step ${s.n === step ? 'is-current' : s.n < step ? 'is-complete' : ''}`}
           >
-            <div
-              className={`size-9 rounded-xl flex items-center justify-center font-bold text-sm transition-all border-2 relative z-10 ${step >= s.n
-                ? 'bg-primary border-primary text-white shadow-md shadow-primary/20'
-                : 'bg-white dark:bg-[#101822] border-gray-200 dark:border-gray-700 text-gray-400 hover:border-primary/50'
-                }`}
-            >
-              {step > s.n ? <span className="material-symbols-outlined text-[18px]">check</span> : (s.n === 8 ? 'G' : s.n)}
-            </div>
-            <span className={`text-[10px] font-semibold tracking-wide transition-all ${step >= s.n ? 'text-primary' : 'text-gray-400 dark:text-gray-500'
-              }`}>
-              {s.title}
-            </span>
-          </button>
-        ))}
-      </div>
-      </div>
-
-      <div className="bg-white dark:bg-[#101822] rounded-2xl shadow-lg shadow-slate-900/5 overflow-hidden border border-slate-200/80 dark:border-gray-800">
+            <span className="gw-number">{s.n < step ? <span className="material-symbols-outlined" aria-hidden="true">check</span> : String(s.n).padStart(2, '0')}</span>
+            <span>{s.title}</span>
+          </button></li>
+        ))}</ol>
+      </nav>
+      <div className="gw-panel">
         {renderCurrentStep()}
+      </div>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import { saveAs } from 'file-saver';
 import { supabase } from '../../services/supabaseClient';
 import { createDanfePdf, getDanfeMarkup } from './danfeDocument';
 import { toPublicError } from '../../utils/publicError';
+import './LicenseWorkspace.css';
 
 interface LicenseSelectionProps {
     onSelectPurchase: () => void;
@@ -113,29 +114,32 @@ export const LicenseSelection: React.FC<LicenseSelectionProps> = ({
     };
 
     return (
-        <div className="min-h-[500px] flex-1 animate-in fade-in duration-500">
-            <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-
-                {/* Header title */}
-                <div className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-                    <div className="flex items-center gap-3.5">
-                        <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-primary dark:bg-blue-500/15 dark:text-blue-300">
-                            <span className="material-symbols-outlined text-2xl">workspace_premium</span>
-                        </div>
-                        <div>
-                            <p className="text-xs font-bold uppercase tracking-[0.12em] text-primary dark:text-blue-300">Conta e pagamentos</p>
-                            <h2 className="mt-0.5 text-xl font-bold tracking-tight text-slate-900 dark:text-white">Licenças adquiridas</h2>
-                            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Consulte validade, pagamento e comprovantes da sua instituição.</p>
-                        </div>
-                    </div>
-                    <span className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                        <span className="size-1.5 rounded-full bg-emerald-500" />
-                        {loading ? 'Atualizando licenças' : `${licenses.length} ${licenses.length === 1 ? 'licença' : 'licenças'}`}
-                    </span>
+        <div className="license-workspace min-h-full flex-1">
+            <div className="lw-shell">
+                <header className="lw-mast">
+                    <button className="lw-back" onClick={onBack}><span aria-hidden="true" className="material-symbols-outlined text-base">arrow_back</span>Voltar para a tela principal</button>
+                    <h1 className="lw-title">Licenças da instituição</h1>
+                    <p>Consulte pagamentos e notas fiscais ou escolha uma nova licença para as suas turmas.</p>
+                </header>
+                <div className="lw-actions">
+                    {[
+                        { icon: 'add_card', label: 'Adquirir nova licença', action: onSelectPurchase },
+                        { icon: 'request_quote', label: 'Gerar orçamento ou proposta', action: onSelectBudget },
+                        { icon: 'science', label: 'Criar horário em modo teste', action: onStartTestMode }
+                    ].map(({ icon, label, action }, i) => <button key={icon} type="button" className={`lw-action ${i === 0 ? 'primary' : ''}`} onClick={action}>
+                        <span className="lw-icon material-symbols-outlined" aria-hidden="true">{icon}</span><strong>{label}</strong>
+                        <span className="material-symbols-outlined text-lg" aria-hidden="true">arrow_forward</span>
+                    </button>)}
                 </div>
 
                 {/* Table container */}
-                <div className="relative min-h-[200px] overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-900">
+                <section className="lw-surface overflow-hidden">
+                    <div className="lw-heading"><h2>Licenças adquiridas</h2><span className="lw-meta">{!loading && !error && `${licenses.length} ${licenses.length === 1 ? 'licença' : 'licenças'}`}</span></div>
+                    <div className="relative min-h-[200px] overflow-x-auto">
+                    {!loading && !error && licenses.length === 0 ? <div className="lw-empty">
+                        <span className="material-symbols-outlined block mb-2" aria-hidden="true">workspace_premium</span>
+                        Nenhuma licença foi habilitada para a sua conta ainda.
+                    </div> : (
                     <table className="w-full min-w-[980px] border-collapse text-left text-sm">
                         <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 dark:bg-slate-800/70 dark:text-slate-300">
                             <tr>
@@ -151,15 +155,6 @@ export const LicenseSelection: React.FC<LicenseSelectionProps> = ({
                             </tr>
                         </thead>
                         <tbody>
-                            {!loading && !error && licenses.length === 0 && (
-                                <tr>
-                                    <td colSpan={9} className="px-4 py-16 text-center text-sm font-medium text-slate-500 dark:text-slate-400">
-                                        <span className="material-symbols-outlined mb-2 block text-3xl text-slate-300 dark:text-slate-600">workspace_premium</span>
-                                        Nenhuma licença foi habilitada para a sua conta ainda.
-                                    </td>
-                                </tr>
-                            )}
-
                             {!loading && !error && licenses.map((license, idx) => (
                                 <tr key={license.id} className={`${idx % 2 === 0 ? 'bg-white dark:bg-slate-900' : 'bg-slate-50/70 dark:bg-slate-800/30'} transition-colors hover:bg-blue-50/70 dark:hover:bg-blue-900/10`}>
                                     <td className="px-4 py-4 border border-[#dbe0e6] dark:border-gray-700 text-center font-medium">{formatDate(license.payment_date)}</td>
@@ -198,7 +193,7 @@ export const LicenseSelection: React.FC<LicenseSelectionProps> = ({
                                 </tr>
                             ))}
                         </tbody>
-                    </table>
+                    </table>)}
 
                     {loading && (
                         <div className="absolute inset-0 flex items-center justify-center bg-white/80 dark:bg-gray-900/80 backdrop-blur-[2px]">
@@ -219,49 +214,7 @@ export const LicenseSelection: React.FC<LicenseSelectionProps> = ({
                     )}
                 </div>
 
-                {/* Primary Action Buttons */}
-                <div className="grid w-full max-w-4xl grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
-                    <button
-                        onClick={onSelectPurchase}
-                        className="group flex min-h-14 items-center gap-3 rounded-2xl border border-blue-600 bg-primary px-5 py-3 text-left text-sm font-bold text-white shadow-md shadow-primary/15 transition hover:bg-blue-600 active:scale-[0.99]"
-                    >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-white/15"><span className="material-symbols-outlined text-lg">add_card</span></span>
-                        <span className="min-w-0 flex-1">Adquirir nova licença</span>
-                        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/15 transition-colors group-hover:bg-white/25">
-                            <span className="material-symbols-outlined text-base">arrow_forward</span>
-                        </div>
-                    </button>
-                    <button
-                        onClick={onSelectBudget}
-                        className="group flex min-h-14 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-left text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:bg-blue-50/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-900 dark:hover:bg-blue-900/10 active:scale-[0.99]"
-                    >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-primary dark:bg-blue-500/15 dark:text-blue-300"><span className="material-symbols-outlined text-lg">request_quote</span></span>
-                        <span className="min-w-0 flex-1">Gerar orçamento / proposta</span>
-                        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition group-hover:bg-white dark:bg-slate-800 dark:text-slate-300">
-                            <span className="material-symbols-outlined text-base">arrow_forward</span>
-                        </div>
-                    </button>
-                    <button
-                        onClick={onStartTestMode}
-                        className="group flex min-h-14 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-left text-sm font-semibold text-slate-700 shadow-sm transition hover:border-blue-200 hover:bg-blue-50/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-900 dark:hover:bg-blue-900/10 active:scale-[0.99]"
-                    >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-primary dark:bg-blue-500/15 dark:text-blue-300"><span className="material-symbols-outlined text-lg">science</span></span>
-                        <span className="min-w-0 flex-1">Fazer um novo horário em modo teste</span>
-                        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition group-hover:bg-white dark:bg-slate-800 dark:text-slate-300">
-                            <span className="material-symbols-outlined text-base">arrow_forward</span>
-                        </div>
-                    </button>
-                    <button
-                        onClick={onBack}
-                        className="group flex min-h-14 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-left text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 active:scale-[0.99]"
-                    >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300"><span className="material-symbols-outlined text-lg">arrow_back</span></span>
-                        <span className="min-w-0 flex-1">Voltar para a tela principal</span>
-                        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition group-hover:bg-white dark:bg-slate-800 dark:text-slate-300">
-                            <span className="material-symbols-outlined text-base">arrow_forward</span>
-                        </div>
-                    </button>
-                </div>
+                </section>
 
             </div>
 

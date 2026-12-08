@@ -17,7 +17,7 @@ export const LicensesPage: React.FC<LicensesPageProps> = ({ onBack, onStartTestM
   const handleBackToSelection = () => setView('selection');
 
   return (
-    <div className="flex-1 academic-gradient min-h-[calc(100vh-64px)] overflow-y-auto">
+    <div className="license-workspace flex-1 min-h-[calc(100vh-64px)] overflow-y-auto">
       {view === 'selection' && (
         <LicenseSelection
           onSelectPurchase={() => setView('purchase')}

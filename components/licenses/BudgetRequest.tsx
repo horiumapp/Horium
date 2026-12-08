@@ -22,7 +22,7 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
         : 0;
 
     const renderConfig = () => (
-        <div className="flex-1 flex flex-col items-center p-6 w-full max-w-5xl mx-auto">
+        <div className="lw-budget flex-1 flex flex-col items-center p-4 md:p-8 w-full max-w-5xl mx-auto">
             <h1 className="text-3xl font-black mb-8 text-center md:text-left w-full text-gray-900 dark:text-white flex items-center gap-3">
                 <span className="material-symbols-outlined text-primary text-4xl">request_quote</span>
                 Orçamento Online & Proposta Comercial
@@ -39,8 +39,9 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4">
                         <div className="space-y-2">
-                            <label className="font-black uppercase text-xs text-gray-700 dark:text-gray-300 ml-1">Total de Turmas</label>
+                            <label htmlFor="budget-classes" className="font-semibold">Total de turmas</label>
                             <select
+                                id="budget-classes"
                                 className="w-full h-12 border-2 border-gray-200 dark:border-gray-700 focus:border-primary rounded-xl px-4 bg-white dark:bg-gray-900 font-bold shadow-sm outline-none transition-all text-gray-900 dark:text-white"
                                 value={budgetNumClasses}
                                 onChange={(e) => setBudgetNumClasses(Number(e.target.value))}
@@ -53,8 +54,9 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
                         </div>
 
                         <div className="space-y-2">
-                            <label className="font-black uppercase text-xs text-gray-700 dark:text-gray-300 ml-1">Vigência / Plano</label>
+                            <label htmlFor="budget-duration" className="font-semibold">Vigência da licença</label>
                             <select
+                                id="budget-duration"
                                 className="w-full h-12 border-2 border-gray-200 dark:border-gray-700 focus:border-primary rounded-xl px-4 bg-white dark:bg-gray-900 font-bold shadow-sm outline-none transition-all text-gray-900 dark:text-white"
                                 value={budgetLicenseType}
                                 onChange={(e) => setBudgetLicenseType(e.target.value as PlanDuration)}
@@ -86,7 +88,7 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
     );
 
     const renderResult = () => (
-        <div className="flex-1 flex flex-col items-center p-6 w-full max-w-5xl mx-auto">
+        <div className="lw-budget flex-1 flex flex-col items-center p-4 md:p-8 w-full max-w-5xl mx-auto">
             <h1 className="text-3xl font-black mb-8 text-center md:text-left w-full text-gray-900 dark:text-white flex items-center gap-3">
                 <span className="material-symbols-outlined text-primary text-4xl">payments</span>
                 Resultado do Orçamento
@@ -131,7 +133,7 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
     );
 
     const renderForm = () => (
-        <div className="flex-1 flex flex-col items-center p-6 w-full max-w-5xl mx-auto">
+        <div className="lw-budget flex-1 flex flex-col items-center p-4 md:p-8 w-full max-w-5xl mx-auto">
             <h1 className="text-3xl font-black mb-8 text-center md:text-left w-full text-gray-900 dark:text-white flex items-center gap-3">
                 <span className="material-symbols-outlined text-primary text-4xl">domain</span>
                 Dados para Proposta Formal
@@ -141,8 +143,9 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-2">
-                        <label className="font-black uppercase text-xs text-gray-700 dark:text-gray-300 ml-1">Nome da Escola / Instituição</label>
+                        <label htmlFor="budget-name" className="font-semibold">Nome da escola ou instituição</label>
                         <input
+                            id="budget-name"
                             type="text"
                             className="w-full h-12 rounded-xl px-4 border-2 border-gray-200 dark:border-gray-700 focus:border-primary font-bold shadow-sm outline-none bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                             value={applicantData.name}
@@ -150,8 +153,9 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
                         />
                     </div>
                     <div className="space-y-2">
-                        <label className="font-black uppercase text-xs text-gray-700 dark:text-gray-300 ml-1">Cidade / UF</label>
+                        <label htmlFor="budget-city" className="font-semibold">Cidade / UF</label>
                         <input
+                            id="budget-city"
                             type="text"
                             className="w-full h-12 rounded-xl px-4 border-2 border-gray-200 dark:border-gray-700 focus:border-primary font-bold shadow-sm outline-none bg-white dark:bg-gray-900 text-gray-900 dark:text-white"
                             value={applicantData.city}
@@ -173,7 +177,7 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
     const renderProposal = () => (
         <div className="flex-1 flex flex-col items-center bg-gray-100 dark:bg-gray-900 min-h-[calc(100vh-64px)] p-6 md:p-8 overflow-y-auto">
             <div className="w-full max-w-4xl bg-white text-gray-900 shadow-2xl rounded-2xl overflow-hidden min-h-[800px] flex flex-col animate-in zoom-in-95 duration-300 border border-gray-200">
-                <div className="bg-primary p-8 flex items-center justify-between text-white print:bg-primary print:print-color-adjust-exact">
+                <div className="bg-primary p-6 md:p-8 flex flex-wrap gap-4 items-center justify-between text-white print:bg-primary print:print-color-adjust-exact">
                     <div className="flex items-center gap-4">
                         <div className="bg-white text-primary p-3 rounded-2xl shadow-sm">
                             <span className="material-symbols-outlined text-4xl">schedule</span>
@@ -221,7 +225,7 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
                     </div>
                 </div>
 
-                <div className="bg-gray-50 p-6 border-t border-gray-200 flex gap-4 print:hidden">
+                <div className="bg-gray-50 p-6 border-t border-gray-200 flex flex-wrap gap-4 print:hidden">
                     <Button onClick={() => window.print()} variant="outline" className="flex items-center gap-2">
                         <span className="material-symbols-outlined text-sm">print</span> Imprimir / Salvar PDF
                     </Button>

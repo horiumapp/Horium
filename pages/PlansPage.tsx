@@ -6,6 +6,7 @@ import { supabase } from '../services/supabaseClient';
 import { pricingService, PLAN_OPTIONS, PlanDuration } from '../services/pricingService';
 import { toPublicError } from '../utils/publicError';
 import { receiptContentType, receiptFileProblem, receiptFileProblemAsync } from '../utils/safeMedia';
+import '../components/licenses/LicenseWorkspace.css';
 
 const DURATION_OPTIONS = PLAN_OPTIONS;
 const FULL_PRICE_TABLE = pricingService.generatePriceTable();
@@ -155,25 +156,25 @@ const PlansPage: React.FC<PlansPageProps> = ({
   };
 
   const renderSelection = () => (
-    <div className="w-full max-w-[900px] bg-white dark:bg-gray-950 rounded-[40px] shadow-2xl overflow-hidden border border-gray-100 dark:border-gray-800 p-8 md:p-12 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="flex justify-between items-start mb-10">
+    <div className="lw-plan lw-surface overflow-hidden">
+      <header className="lw-mast lw-plan-header !rounded-none">
         <div>
-          <h1 className="text-4xl font-black text-[#111418] dark:text-white tracking-tighter mb-2">Adquirir Licença</h1>
-          <p className="text-gray-500 font-medium text-sm md:text-base">Escolha a quantidade de turmas e o plano que melhor lhe atende.</p>
+          <h1 className="lw-title">Adquirir licença</h1>
+          <p>Escolha o número de turmas e compare o valor de cada plano.</p>
         </div>
         <button
           onClick={() => setShowPriceTable(true)}
-          className="flex items-center gap-2 px-4 py-2 bg-gray-50 dark:bg-gray-900 text-[10px] font-black uppercase tracking-widest text-gray-600 dark:text-gray-400 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 transition-all border border-gray-100 dark:border-gray-800 whitespace-nowrap"
+          className="lw-table-link"
         >
           <span className="material-symbols-outlined text-base">table_chart</span>
           Tabela de Preços
         </button>
-      </div>
+      </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
+      <div className="lw-plan-body">
         <div>
-          <h2 className="text-[11px] font-black uppercase tracking-widest text-gray-400 mb-6">Quantidade de Turmas</h2>
-          <div className="grid grid-cols-5 gap-3">
+          <h2 className="lw-subtitle mb-3">Quantidade de turmas{lockClasses ? ` · ${numClasses}` : ''}</h2>
+          <div className="lw-quantities">
             {Array.from({ length: 30 }, (_, i) => i + 1).map(n => {
               const isSelected = numClasses === n;
               const isDisabled = lockClasses && !isSelected;
@@ -182,11 +183,7 @@ const PlansPage: React.FC<PlansPageProps> = ({
                   key={n}
                   onClick={() => !isDisabled && setNumClasses(n)}
                   disabled={isDisabled}
-                  className={`size-11 rounded-xl flex items-center justify-center text-sm font-black transition-all ${isSelected
-                    ? 'bg-primary text-white shadow-lg shadow-primary/30 scale-110'
-                    : isDisabled
-                      ? 'bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-600 cursor-not-allowed opacity-50'
-                      : 'bg-gray-50 dark:bg-gray-900 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'}`}
+                  aria-pressed={isSelected}
                 >
                   {n}
                 </button>
@@ -196,44 +193,40 @@ const PlansPage: React.FC<PlansPageProps> = ({
         </div>
 
         <div>
-          <h2 className="text-[11px] font-black uppercase tracking-widest text-gray-400 mb-6">Duração da Licença</h2>
-          <div className="space-y-4">
+          <h2 className="lw-subtitle mb-3">Duração da licença</h2>
+          <div className="lw-plan-options">
             {DURATION_OPTIONS.map(opt => (
               <button
                 key={opt.label}
-                onClick={() => setDuration(opt.label as any)}
-                className={`w-full flex justify-between items-center p-6 rounded-2xl border-2 transition-all duration-300 ${duration === opt.label
-                  ? 'border-primary bg-white dark:bg-gray-800 shadow-xl shadow-primary/5 scale-[1.02]'
-                  : 'border-transparent bg-gray-50 dark:bg-gray-900 hover:border-gray-200 dark:hover:border-gray-700'}`}
+                onClick={() => setDuration(opt.label)}
+                aria-pressed={duration === opt.label}
+                className="lw-plan-option"
               >
-                <div className="text-left">
-                  <p className={`text-base font-black ${duration === opt.label ? 'text-primary' : 'text-gray-900 dark:text-gray-100'}`}>{opt.label}</p>
-                  <p className="text-[9px] font-black text-gray-400 tracking-widest uppercase">{opt.sub}</p>
-                </div>
-                <p className={`text-2xl font-black ${duration === opt.label ? 'text-primary' : 'text-gray-900 dark:text-gray-100'}`}>
-                  {formatCurrency(pricingService.calculatePrice(numClasses, opt.label))}
-                </p>
+                <span className="lw-radio" aria-hidden="true" />
+                <span className="font-semibold">{opt.label}</span>
+                <strong>{formatCurrency(pricingService.calculatePrice(numClasses, opt.label))}</strong>
+                <span className="lw-meta">{formatCurrency(opt.pricePerClass)} por turma</span>
               </button>
             ))}
           </div>
         </div>
       </div>
 
-      <div className="mt-12 pt-8 border-t border-gray-100 dark:border-gray-800 flex flex-col sm:flex-row items-center justify-between gap-6">
+      <div className="lw-plan-footer">
         <div>
-          <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Resumo Financeiro</p>
-          <p className="text-4xl font-black text-primary tracking-tighter">{formatCurrency(totalPrice)}</p>
+          <p className="lw-meta">Total para {numClasses} {numClasses === 1 ? 'turma' : 'turmas'} · {duration}</p>
+          <p className="lw-total">{formatCurrency(totalPrice)}</p>
         </div>
         <div className="flex items-center gap-6">
           <button
             onClick={onBackToStart}
-            className="text-sm font-black text-gray-400 uppercase tracking-widest hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
+            className="lw-meta hover:underline"
           >
             Voltar
           </button>
           <button
             onClick={() => setStep('SUMMARY')}
-            className="px-10 py-4 bg-primary hover:bg-primary/90 text-white rounded-2xl font-black uppercase tracking-widest text-sm shadow-xl shadow-primary/25 transition-all active:scale-95 group flex items-center gap-2"
+            className="lw-cta"
           >
             Continuar
             <span className="material-symbols-outlined text-base group-hover:translate-x-1 transition-transform">arrow_forward</span>
@@ -457,7 +450,7 @@ const PlansPage: React.FC<PlansPageProps> = ({
     };
 
     return (
-      <div className="w-full max-w-[1000px] bg-white dark:bg-gray-950 rounded-[40px] shadow-2xl overflow-hidden border border-gray-100 dark:border-gray-800 flex flex-col md:flex-row animate-in zoom-in duration-500">
+      <div className="lw-surface w-full max-w-[1000px] overflow-hidden flex flex-col md:flex-row">
         {/* Lado Esquerdo: Resumo */}
         <div className="flex-[1.2] p-8 md:p-12 border-r border-gray-100 dark:border-gray-800">
           <button
@@ -468,15 +461,10 @@ const PlansPage: React.FC<PlansPageProps> = ({
             <h1 className="text-2xl font-black text-gray-900 dark:text-gray-100 tracking-tight">Resumo do Pedido</h1>
           </button>
 
-          <div className="bg-[#fff7ed] dark:bg-orange-900/10 rounded-3xl p-8 mb-8 border border-orange-100 dark:border-orange-900/20 relative overflow-hidden">
-            <div className="absolute top-0 right-0 p-4 opacity-10">
-              <span className="material-symbols-outlined text-6xl text-orange-600">receipt_long</span>
-            </div>
-            <p className="text-center text-orange-600 dark:text-orange-400 font-black uppercase tracking-widest text-sm mb-2">Total a Pagar</p>
-            <div className="flex items-center justify-center gap-2">
-              <span className="text-4xl md:text-5xl font-black text-[#7a3e20] dark:text-orange-200">{formatCurrency(totalPrice)}</span>
-            </div>
-            <p className="text-center text-[#7a3e20]/60 dark:text-orange-400/60 font-bold mt-2 text-sm">Licença: {duration}</p>
+          <div className="lw-mast mb-6">
+            <span className="text-sm">Total a pagar</span>
+            <div className="lw-title mt-2">{formatCurrency(totalPrice)}</div>
+            <p>Licença de {duration}</p>
           </div>
 
           <div className="space-y-4">
@@ -511,7 +499,7 @@ const PlansPage: React.FC<PlansPageProps> = ({
   };
 
   return (
-    <div className="flex-1 bg-[#f8f9fa] dark:bg-black p-4 md:p-8 flex items-center justify-center overflow-y-auto w-full min-h-[calc(100vh-64px)]">
+    <div className="license-workspace flex-1 p-4 md:p-8 flex items-start justify-center overflow-y-auto w-full min-h-[calc(100vh-64px)]">
       {step === 'SELECTION' ? renderSelection() : renderSummary()}
 
       {/* Modal Tabela de Preços */}

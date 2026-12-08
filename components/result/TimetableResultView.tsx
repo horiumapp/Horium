@@ -3,7 +3,7 @@ import { SetupData, FixedLesson } from '../../types';
 import { DAYS_OF_WEEK } from '../../constants';
 import { excelService } from '../../services/excelService';
 import { ensureScheduleSlots, scheduleService } from '../../services/scheduleService';
-import { teacherColorMap } from '../../utils/teacherColors';
+import './timetable-result.css';
 
 interface TimetableResultViewProps {
     data: SetupData;
@@ -37,10 +37,9 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
             : DAYS_OF_WEEK;
     }, [normalizedData.weekConfig]);
 
-    const teacherColors = useMemo(
-        () => teacherColorMap(normalizedData.teachers),
-        [normalizedData.teachers]
-    );
+    const colorStyle = (color?: string) => ({
+        '--tt-subject': /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color || '') ? color : '#597398',
+    } as React.CSSProperties);
 
     // Carrega a solução protegida sob demanda se a grade estiver licenciada e a solução ainda não estiver em memória
     useEffect(() => {
@@ -254,60 +253,14 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
     };
 
     return (
-        <div className={`flex flex-col ${isStandalonePage ? 'h-full min-h-[calc(100vh-64px)]' : 'h-[calc(100vh-8rem)] min-h-[640px]'} animate-in fade-in duration-500 overflow-hidden print:h-auto print:overflow-visible`}>
-            <style>
-                {`
-                    @media print {
-                        @page { 
-                            size: A4 landscape;
-                            margin: 1mm;
-                        }
-                        html, body {
-                            width: 297mm;
-                            height: 210mm;
-                            margin: 0 !important;
-                            padding: 0 !important;
-                            overflow: visible !important;
-                            -webkit-print-color-adjust: exact !important;
-                            print-color-adjust: exact !important;
-                        }
-                        aside, header, footer, .no-print, .failures-banner { display: none !important; }
-                        main { padding-top: 0 !important; margin: 0 !important; }
-                        
-                        .print-area { 
-                            width: 100% !important; 
-                            height: auto !important;
-                            margin: 0 !important; 
-                            padding: 0 !important; 
-                            border: none !important; 
-                            box-shadow: none !important;
-                            overflow: visible !important;
-                        }
-
-                        .print-header { margin-bottom: 2px !important; }
-                        .print-header h1 { font-size: 13pt !important; margin: 0 !important; }
-                        .print-header h2 { font-size: 9pt !important; margin: 0 !important; }
-                        .print-header hr { margin: 1px 0 !important; }
-
-                        .timetable-table {
-                            width: 100% !important;
-                            table-layout: fixed !important;
-                            font-size: 7.5pt !important;
-                            border-collapse: collapse !important;
-                        }
-                        .timetable-table th, .timetable-table td {
-                            height: 26px !important;
-                            padding: 1px 2px !important;
-                            border: 1px solid #000 !important;
-                        }
-                        .timetable-table .time-cell {
-                            width: 14% !important;
-                            font-size: 6.5pt !important;
-                            line-height: 1.1 !important;
-                        }
-                    }
-                `}
-            </style>
+        <div className={`tt-workspace ${isStandalonePage ? 'tt-standalone' : ''}`}>
+            <div className="tt-intro no-print">
+                <div><p>Planejamento escolar</p><h1>Grade de horários</h1></div>
+                <div className="tt-school"><span className="material-symbols-outlined" aria-hidden="true">school</span>
+                    <div><strong>{normalizedData.institution?.name || 'Instituição de ensino'}</strong>
+                    <small>{[normalizedData.institution?.shift, normalizedData.institution?.year].filter(Boolean).join(' · ')}</small></div>
+                </div>
+            </div>
 
             {/* FAILURES BANNER */}
             {normalizedData.failures && normalizedData.failures.length > 0 && (
@@ -368,9 +321,9 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                 </div>
             )}
 
-            <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
+            <div className="tt-layout">
                 {/* SIDEBAR NAVIGATION */}
-                <aside aria-label="Controles da visualização da grade" className="w-full md:w-60 max-h-[210px] md:max-h-none border-b md:border-b-0 md:border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-[#101822] flex flex-col shrink-0 overflow-hidden no-print">
+                <aside aria-label="Controles da visualização da grade" className="tt-navigation no-print">
                     <div className="px-4 py-3 border-b border-gray-100 dark:border-gray-800 flex justify-between items-center">
                         <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">Visualização</span>
                         {setData && !isLocked && (
@@ -390,7 +343,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                     <div className="px-3 py-2 grid grid-cols-3 gap-1.5 bg-gray-50 dark:bg-gray-900/50 mx-3 my-2 rounded-xl border border-gray-100 dark:border-gray-800">
                         {[
                             { id: 'CLASS' as ViewMode, icon: 'groups', label: 'Turma' },
-                            { id: 'TEACHER' as ViewMode, icon: 'person', label: 'Prof' },
+                            { id: 'TEACHER' as ViewMode, icon: 'person', label: 'Professor' },
                             { id: 'WEEKLY' as ViewMode, icon: 'calendar_view_week', label: 'Geral' }
                         ].map(opt => (
                             <button
@@ -435,10 +388,10 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                 </aside>
 
                 {/* MAIN PRINT / VIEW AREA */}
-                <main className="min-w-0 flex-1 flex flex-col overflow-y-auto bg-gray-50/50 dark:bg-[#101822]/50 p-3 sm:p-4 md:p-6 print:p-0 print:bg-white custom-scrollbar">
+                <section aria-label="Quadro de horários" className="tt-main">
                     {/* TOP ACTION BAR */}
                     <div className="flex justify-between items-center mb-4 no-print flex-wrap gap-3">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <button
                                 aria-label="Item anterior"
                                 onClick={() => handleNavigate('prev')}
@@ -464,7 +417,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                             )}
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="tt-actions flex flex-wrap items-center gap-2">
                             {onReprocess && (
                                 <button
                                     onClick={() => {
@@ -501,7 +454,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                                         excelService.exportEntityView(viewMode, selectedId, normalizedData);
                                     }
                                 }}
-                                className="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
+                                className="tt-export px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5"
                             >
                                 <span className="material-symbols-outlined text-sm">download</span>
                                 Exportar Excel
@@ -530,7 +483,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                             </div>
                         ) : (
                             /* TIMETABLE GRID */
-                            <div className="bg-white dark:bg-[#101822] p-2 sm:p-4 rounded-2xl border border-gray-200 dark:border-gray-800 shadow-sm overflow-x-auto print-area custom-scrollbar">
+                            <div className="tt-sheet print-area">
                                 {/* PRINT HEADER */}
                                 <div className="hidden print:block text-center border-b pb-2 mb-2 print-header">
                                     <h1 className="font-black uppercase tracking-tight text-black">{normalizedData.institution?.name || 'Horário Escolar'}</h1>
@@ -540,6 +493,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                                     </h2>
                                 </div>
 
+                            <div className="tt-scroll custom-scrollbar" tabIndex={0} role="region" aria-label="Tabela de horários">
                             {viewMode === 'WEEKLY' ? (
                                 <table className="w-full border-collapse border border-gray-300 dark:border-gray-700 text-xs timetable-table min-w-[700px]">
                                     <thead>
@@ -564,16 +518,15 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                                                     const lessonItem = normalizedData.fixedLessons?.find(fl => fl.day === activeDay && fl.slotIndex === slotIdx && fl.classId === c.id);
                                                     const subject = normalizedData.subjects.find(s => s.id === lessonItem?.subjectId);
                                                     const teacher = normalizedData.teachers.find(t => t.id === lessonItem?.teacherId);
-                                                    const teacherColor = lessonItem ? teacherColors.get(lessonItem.teacherId) : undefined;
 
                                                     return (
                                                         <td
                                                             key={c.id}
                                                             className="border border-gray-300 dark:border-gray-700 p-1 font-bold transition-all relative"
-                                                            style={{ backgroundColor: teacherColor }}
+                                                            style={colorStyle(subject?.color)}
                                                         >
                                                             {lessonItem ? (
-                                                                <div className="flex flex-col items-center justify-center leading-tight">
+                                                                <div className="tt-lesson">
                                                                     <div className="flex items-center gap-0.5">
                                                                         <span className="font-black text-xs text-slate-900">{subject?.shortName || subject?.name}</span>
                                                                         {lessonItem.isManual && (
@@ -620,17 +573,18 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                                                         : normalizedData.classes.find(c => c.id === lessonItem?.classId)?.name;
 
                                                     const isSelected = selectedSlot?.day === day && selectedSlot?.slotIndex === slotIdx;
-                                                    const teacherColor = lessonItem ? teacherColors.get(lessonItem.teacherId) : undefined;
 
                                                     return (
                                                         <td
                                                             key={day}
                                                             onClick={() => handleCellClick(dayIdx, slotIdx)}
+                                                            tabIndex={isEditMode ? 0 : undefined}
+                                                            onKeyDown={e => { if (isEditMode && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); handleCellClick(dayIdx, slotIdx); } }}
                                                             className={`border border-gray-300 dark:border-gray-700 p-1 font-bold transition-all relative ${isEditMode ? 'cursor-pointer hover:ring-2 hover:ring-primary/50' : ''} ${isSelected ? 'ring-4 ring-amber-500 bg-amber-100 dark:bg-amber-900/40 z-10 scale-[1.02]' : ''}`}
-                                                            style={{ backgroundColor: !isSelected ? teacherColor : undefined }}
+                                                            style={colorStyle(subject?.color)}
                                                         >
                                                             {lessonItem ? (
-                                                                <div className="flex flex-col items-center justify-center leading-tight">
+                                                                <div className="tt-lesson">
                                                                     <div className="flex items-center gap-0.5">
                                                                         <span className="font-black text-xs text-slate-900">{subject?.shortName || subject?.name}</span>
                                                                         {lessonItem.isManual && (
@@ -649,11 +603,17 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                                         ))}
                                     </tbody>
                                 </table>
-                            )}
+                            )}</div>
+                            {normalizedData.subjects.length > 0 && <div className="tt-legend">
+                                <h3>Legenda de disciplinas</h3>
+                                <ul>{normalizedData.subjects.map(subject => <li key={subject.id} style={colorStyle(subject.color)}>
+                                    <i aria-hidden="true" />{subject.name || subject.shortName}
+                                </li>)}</ul>
+                            </div>}
                         </div>
                         )}
                     </div>
-                </main>
+                </section>
             </div>
         </div>
     );
