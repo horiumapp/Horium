@@ -3,6 +3,7 @@ import { SetupData, FixedLesson } from '../../types';
 import { DAYS_OF_WEEK } from '../../constants';
 import { excelService } from '../../services/excelService';
 import { ensureScheduleSlots, scheduleService } from '../../services/scheduleService';
+import { safeInstitutionLogo } from '../../utils/safeMedia';
 import './timetable-result.css';
 
 interface TimetableResultViewProps {
@@ -25,6 +26,9 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
     isStandalonePage = false,
 }) => {
     const normalizedData = useMemo(() => ensureScheduleSlots(data), [data]);
+    const logoSrc = safeInstitutionLogo(normalizedData.institution?.logo);
+    const [rejectedLogo, setRejectedLogo] = useState<string | null>(null);
+    const schoolLogo = logoSrc && rejectedLogo !== logoSrc ? logoSrc : null;
     const isLocked = !normalizedData.isLicensed && activeLicenseStatus !== 'Aprovado';
     const [viewMode, setViewMode] = useState<ViewMode>('WEEKLY');
     const [showFailureDetails, setShowFailureDetails] = useState(false);
@@ -257,7 +261,11 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
         <div className={`tt-workspace ${isStandalonePage ? 'tt-standalone' : ''}`}>
             <div className="tt-intro no-print">
                 <div><p>Planejamento escolar</p><h1>Grade de horários</h1></div>
-                <div className="tt-school"><span className="material-symbols-outlined" aria-hidden="true">school</span>
+                <div className="tt-school">{schoolLogo ? (
+                    <img src={schoolLogo} alt="" onError={() => setRejectedLogo(schoolLogo)} />
+                ) : (
+                    <span className="material-symbols-outlined" aria-hidden="true">school</span>
+                )}
                     <div><strong>{normalizedData.institution?.name || 'Instituição de ensino'}</strong>
                     <small>{[normalizedData.institution?.shift, normalizedData.institution?.year].filter(Boolean).join(' · ')}</small></div>
                 </div>

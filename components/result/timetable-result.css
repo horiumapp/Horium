@@ -9,6 +9,7 @@
 .tt-intro h1{font-size:clamp(1.7rem,3vw,2.35rem);font-weight:730;line-height:1.15;letter-spacing:-.045em;margin-top:5px}
 .tt-school{display:flex;gap:10px;align-items:center;color:var(--tt-muted)}
 .tt-school>.material-symbols-outlined{background:var(--tt-cool);border-radius:9px;padding:8px;font-size:20px}
+.tt-school>img{width:72px;height:72px;flex:none;object-fit:contain;border-radius:14px;background:var(--tt-cool);padding:6px}
 .tt-school strong,.tt-school small{display:block;font-size:.81rem}.tt-school small{font-size:.71rem}
 .tt-layout{display:grid;grid-template-columns:206px minmax(0,1fr);align-items:stretch}
 .tt-navigation{min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--tt-line);padding:8px 0}

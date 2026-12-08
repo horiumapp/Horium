@@ -41,6 +41,14 @@ describe('planning screens', () => {
     expect(markup).toContain('Imprimir');
     expect(markup).toContain('Exportar Excel');
   });
+  it('mostra a logo da escola no dobro do ícone quando ela existe', () => {
+    const withLogo = renderToStaticMarkup(<TimetableResult data={{ ...data, institution: { ...data.institution, name: 'CETI', logo: 'data:image/webp;base64,aGVsbG8=' } }} onReprocess={vi.fn()} />);
+    expect(withLogo).toContain('src="data:image/webp;base64,aGVsbG8="');
+    expect(withLogo).not.toContain('>school<');
+    const withoutLogo = renderToStaticMarkup(<TimetableResult data={data} onReprocess={vi.fn()} />);
+    expect(withoutLogo).toContain('>school<');
+    expect(withoutLogo).not.toContain('<img');
+  });
   it('does not render a protected timetable without a license', () => {
     const markup = renderToStaticMarkup(<TimetableResult data={{...data,isLicensed:false}} onReprocess={vi.fn()} />);
     expect(markup).toContain('Adquirir Licença');
