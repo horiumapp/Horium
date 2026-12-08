@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { authService } from '../services/authService';
+import { isSupabaseConfigured } from '../services/supabaseClient';
 import { TermsModal } from './TermsModal';
 import { AuthAction, AuthFeedback, AuthField, AuthHeading } from './auth/AuthFrame';
 
@@ -18,6 +19,7 @@ export function SignUpForm({ onSuccess, onBackToLogin }: SignUpFormProps) {
     if (password.length < 8) { setError('A senha deve ter pelo menos 8 caracteres.'); return; }
     if (password !== confirm) { setError('As senhas não coincidem.'); return; }
     if (!accepted) { setError('Aceite os termos de serviço para continuar.'); return; }
+    if (!isSupabaseConfigured) { setError('Cadastro indisponível. Configure as credenciais do Supabase em .env.local para continuar.'); return; }
     setLoading(true);
     try { await authService.signUp(email.trim(), password, gender); onSuccess(email.trim()); }
     catch (err) { setError(authService.translateError(err)); }
