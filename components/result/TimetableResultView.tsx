@@ -266,7 +266,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
             {/* FAILURES BANNER */}
             {normalizedData.failures && normalizedData.failures.length > 0 && (
                 <div className="bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900/60 px-4 sm:px-6 py-3 no-print shrink-0">
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                         <span className="material-symbols-outlined text-amber-500 text-lg">warning</span>
                         <p className="text-xs text-amber-800 dark:text-amber-300 font-medium">

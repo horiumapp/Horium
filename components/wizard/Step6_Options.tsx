@@ -118,7 +118,7 @@ export const Step6Options: React.FC<Step6OptionsProps> = ({ data, setData, gridR
                 </div>
 
                 <div className="lg:col-span-2 flex justify-center gap-4 pt-8 border-t border-gray-100 dark:border-gray-800">
-                    <div className="flex gap-4 w-full max-w-lg">
+                    <div className="flex flex-col min-[420px]:flex-row gap-3 w-full max-w-lg">
                         <Button
                             onClick={onBack}
                             variant="soft"
