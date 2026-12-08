@@ -23,11 +23,9 @@ const TestModeStartPage = lazy(() => import('./pages/TestModeStartPage'));
 const AdminPanelPage = lazy(() => import('./pages/AdminPanelPage'));
 
 const PageLoader = () => (
-  <div className="flex-1 flex items-center justify-center min-h-[60vh]">
-    <div className="flex flex-col items-center gap-4">
-      <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin"></div>
-      <p className="text-gray-500 font-medium animate-pulse">Carregando...</p>
-    </div>
+  <div className="horium-loading" role="status" aria-busy="true">
+    <span className="sr-only">Carregando Horium…</span>
+    <div aria-hidden="true"><i/><i/><i/></div>
   </div>
 );
 
@@ -653,6 +651,7 @@ const App: React.FC = () => {
       case AppView.DASHBOARD:
         return (
           <DashboardPage
+            displayName={session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name || session?.user?.email?.split('@')[0]?.split(/[._+-]/)[0]}
             onNewSchedule={handleNewSchedule}
             onOpenLicenses={handleOpenLicenses}
             schedules={schedules}
@@ -717,6 +716,7 @@ const App: React.FC = () => {
 
   return (
     <Layout
+      user={session?.user}
       currentView={currentView}
       setView={(v) => {
         if (!session && v !== AppView.LOGIN) return;

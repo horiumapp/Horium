@@ -9,6 +9,7 @@ import { TimetableArt } from '../components/dashboard/TimetableArt';
 import '../components/dashboard/dashboard.css';
 
 interface DashboardPageProps {
+  displayName?: string;
   onNewSchedule: () => void;
   onOpenLicenses: () => void;
   schedules: SetupData[];
@@ -21,6 +22,7 @@ interface DashboardPageProps {
 }
 
 const DashboardPage: React.FC<DashboardPageProps> = ({
+  displayName,
   onNewSchedule,
   onOpenLicenses,
   schedules,
@@ -47,6 +49,7 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
   const licenseLabels: Record<string, string> = { Aprovado: 'Ativa', Aguardando: 'Em análise', under_review: 'Em análise', pending: 'Pendente', rejected: 'Recusada', 'Sem Licença': 'Sem licença' };
   const today = new Date();
   const greeting = today.getHours() < 12 ? 'Bom dia' : today.getHours() < 18 ? 'Boa tarde' : 'Boa noite';
+  const firstName = typeof displayName === 'string' ? displayName.trim().split(/\s+/)[0] : '';
 
   const metrics = [
     {
@@ -77,7 +80,7 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
     <div className="horium-dashboard">
       <div className="hd-wrap">
         <header className="hd-header">
-          <div><h1>{greeting}!</h1><p>Aqui está o resumo do seu planejamento escolar.</p></div>
+          <div><h1>{greeting}{firstName ? `, ${firstName.charAt(0).toLocaleUpperCase('pt-BR')}${firstName.slice(1)}` : ''}!</h1><p>Aqui está o resumo do seu planejamento escolar.</p></div>
           <div className="hd-date"><span aria-hidden="true" className="material-symbols-outlined">calendar_today</span>{today.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         </header>
         <section className="hd-hero" aria-labelledby="hd-hero-title">

@@ -3,10 +3,11 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-primary: #136dec;
-  --color-background-light: #f5f7fb;
-  --color-background-dark: #101822;
-  --font-display: "Lexend", "Noto Sans", sans-serif;
+  --color-primary: #3659ce;
+  --color-background-light: #f6f7fb;
+  --color-background-dark: #101725;
+  --font-display: "Inter", "Segoe UI", sans-serif;
+  --font-sans: var(--font-display);
 }
 
 :root {
@@ -36,6 +37,15 @@ body {
 #root {
   min-height: 100vh;
 }
+
+button:not(:disabled) { cursor: pointer; }
+.horium-loading { flex: 1; min-height: 50svh; padding: 48px clamp(20px,4vw,80px); }
+.horium-loading>div { display:grid; gap:18px; max-width:1100px; margin:auto; }
+.horium-loading i { display:block; height:18px; width:36%; border-radius:8px; background:#e2e8f0; animation:horium-load 1.3s ease-in-out infinite alternate; }
+.horium-loading i:nth-child(2) { width:65%; }
+.horium-loading i:last-child { height:170px; width:100%; }
+.dark .horium-loading i { background:#283448; }
+@keyframes horium-load { to { opacity:.45; } }
 
 button,
 input,
