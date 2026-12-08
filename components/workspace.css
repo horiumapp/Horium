@@ -1,0 +1,29 @@
+.horium-brand{display:inline-flex;align-items:center;gap:10px;font:750 27px/1 var(--font-display);letter-spacing:-.065em}
+.horium-brand img{display:block;width:36px;height:36px}
+.ws-shell{--ws-paper:#fff;--ws-line:#dfe5ef;--ws-ink:#17243c;--ws-soft:#f0f3fa;--ws-muted:#596a82;--ws-blue:#3451bf;--ws-active:#eaf0ff;display:grid;grid-template-columns:215px minmax(0,1fr);min-height:100svh;color:var(--ws-ink);background:var(--color-background-light)}
+.dark .ws-shell{--ws-paper:#151f30;--ws-line:#303d52;--ws-ink:#eff3ff;--ws-soft:#222e42;--ws-muted:#b1bed5;--ws-blue:#adbeff;--ws-active:#283557;background:var(--color-background-dark)}
+.ws-rail,.ws-drawer-inner{background:var(--ws-paper);display:flex;flex-direction:column;padding:26px 15px 18px}
+.ws-rail{align-self:start;position:sticky;top:0;height:100dvh;border-inline-end:1px solid var(--ws-line);overflow:auto}
+.ws-brand{align-self:flex-start;margin:0 10px 24px;color:var(--ws-ink)}
+.ws-rail nav p,.ws-drawer nav p{font-size:12px;font-weight:650;letter-spacing:.025em;margin:19px 13px 9px;color:var(--ws-muted)}
+.ws-link{display:flex;width:100%;gap:11px;align-items:center;min-height:43px;padding:8px 12px;color:var(--ws-muted);border-radius:8px;font-size:14px;font-weight:550;text-align:start}
+.ws-link:hover,.ws-icon:hover,.ws-profile button:hover,.ws-note:hover{background:var(--ws-soft)}
+.ws-link[aria-current=page]{background:var(--ws-active);color:var(--ws-blue);font-weight:650}
+.ws-link .material-symbols-outlined,.ws-icon .material-symbols-outlined,.ws-profile .material-symbols-outlined,.ws-rail-foot .material-symbols-outlined{font-size:20px}
+.ws-count{margin-left:auto;background:var(--ws-active);color:var(--ws-blue);border-radius:8px;padding:1px 5px}
+.ws-rail-foot{margin-top:auto;border-top:1px solid var(--ws-line);padding:19px 9px 0;display:flex;align-items:center;gap:9px;color:var(--ws-muted);font-size:13px}
+.ws-body,.ws-content{min-width:0;display:flex;flex-direction:column}.ws-content{flex:1}
+.ws-bar{position:relative;z-index:35;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:60px;padding:8px clamp(16px,2.8vw,44px);background:var(--ws-paper);border-bottom:1px solid var(--ws-line)}
+.ws-path,.ws-tools,.ws-path-parent{display:flex;align-items:center;gap:10px}.ws-path{min-width:0;font-size:13px}.ws-path-parent{color:var(--ws-muted)}.ws-path-parent span{opacity:.55}.ws-path strong{font-weight:600}.ws-tools{position:relative;gap:4px}
+.ws-icon,.ws-avatar{display:grid;place-items:center;position:relative;width:38px;height:38px;border-radius:9px;color:var(--ws-muted)}
+.ws-icon i{position:absolute;right:7px;top:6px;border:2px solid var(--ws-paper);background:#4975f4;border-radius:50%;width:10px;height:10px}
+.ws-avatar{margin-left:7px;width:33px;height:33px;border-radius:50%;background:var(--ws-active);color:var(--ws-blue);font-weight:700;font-size:14px}
+.ws-pop{position:absolute;right:0;top:calc(100% + 10px);width:min(330px,calc(100vw - 32px));max-height:70svh;overflow:auto;background:var(--ws-paper);border:1px solid var(--ws-line);border-radius:14px;box-shadow:0 12px 35px #0f172a20;font-size:14px}
+.ws-pop-head{display:flex;justify-content:space-between;gap:12px;align-items:center;border-bottom:1px solid var(--ws-line);padding:16px;overflow-wrap:anywhere}
+.ws-pop-head button{color:var(--ws-blue);font-size:13px}.ws-empty,.ws-note{padding:16px;color:var(--ws-muted)}.ws-note{width:100%;text-align:left;display:grid;gap:5px;border-bottom:1px solid var(--ws-line)}.ws-note[data-unread=true]{background:var(--ws-active);color:var(--ws-ink)}
+.ws-profile{width:min(260px,calc(100vw - 32px))}.ws-profile button{width:100%;display:flex;align-items:center;gap:9px;padding:12px 16px}
+.ws-skip{position:fixed;left:8px;top:-100px;z-index:110;background:var(--ws-paper);padding:8px}.ws-skip:focus{top:8px}
+.ws-menu{display:none}.ws-drawer{padding:0;border:0;max-height:none;max-width:90vw;height:100dvh;width:270px;margin:0;color:var(--ws-ink);background:var(--ws-paper)}
+.ws-drawer-inner{position:relative;height:100%}.ws-drawer-close{position:absolute;top:25px;right:12px}.ws-drawer::backdrop{background:#0b152d70}
+@media(max-width:1099px){.ws-shell{grid-template-columns:minmax(0,1fr)}.ws-rail{display:none}.ws-menu{display:grid}.ws-path-parent{display:none}.ws-bar{padding:6px 12px;min-height:54px}.ws-path{gap:4px}}
+@media print{.ws-shell,.ws-body,.ws-content{display:block;background:white}.ws-shell .no-print,.ws-skip{display:none!important}}
