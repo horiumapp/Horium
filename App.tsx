@@ -632,7 +632,10 @@ const App: React.FC = () => {
   const renderContent = () => {
     if (loading) return <PageLoader />;
     if (showResetPasswordModal) return <ResetPasswordForm
-      onCancel={() => setShowResetPasswordModal(false)}
+      onCancel={() => {
+        setShowResetPasswordModal(false);
+        window.history.replaceState(null, '', window.location.origin);
+      }}
       onComplete={() => {
         setShowResetPasswordModal(false);
         window.history.replaceState(null, '', window.location.origin);
