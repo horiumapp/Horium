@@ -448,8 +448,8 @@ export async function runGeneratorEngine(
                 lessons.sort((a, b) => a.slotIndex - b.slotIndex);
                 for (let i = 1; i < lessons.length; i++) {
                     const gap = lessons[i].slotIndex - lessons[i - 1].slotIndex - 1;
-                if (gap >= 2) score -= gap * gap * 12000;
-                else if (gap === 1) score -= 1500;
+                if (gap >= 2) score -= gap * 2000;
+                else if (gap === 1) score -= 400;
                 }
             }
         });
@@ -1085,17 +1085,6 @@ export async function runGeneratorEngine(
                     if ((start > 0 && (subjectBit & (1 << (start - 1)))) || (subjectBit & (1 << (start + block.size)))) {
                         score += 1.5;
                     }
-                }
-
-                // Quem já tem aula nessa turma neste dia continua perto, mesmo em outra disciplina.
-                const classBits = teacherClassMask.get(`${block.assignment.teacherId}|${block.assignment.classId}|${di}`) || 0;
-                if (classBits) {
-                    let nearest = slotsPerDay;
-                    for (let s = 0; s < slotsPerDay; s++) {
-                        if (classBits & (1 << s)) nearest = Math.min(nearest, Math.abs(s - start));
-                    }
-                    if (nearest <= block.size) score += 9;
-                    else score -= (nearest - 1) * 3;
                 }
 
                 score -= start * 0.05;
@@ -2667,7 +2656,7 @@ export async function runGeneratorEngine(
                 }
                 return false;
             };
-            for (let pass = 0; pass < 40; pass++) {
+            for (let pass = 0; pass < 20; pass++) {
                 const groups = new Map<string, FixedLesson[]>();
                 for (const lesson of currentFixed) {
                     if (lesson.slotIndex < 0) continue;
