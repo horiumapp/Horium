@@ -28,6 +28,24 @@ export const TeacherAvailabilityManager: React.FC<TeacherAvailabilityManagerProp
         return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
     };
 
+    const clampDayLimit = (
+        availability: Record<string, AvailabilityStatus> | undefined,
+        dailyLimits: Record<string, number> | undefined,
+        dayIdx: number
+    ) => {
+        if (!dailyLimits || dailyLimits[dayIdx.toString()] === undefined) return dailyLimits;
+        let available = 0;
+        onlyLessons.forEach((_, sIdx) => {
+            const st = availability?.[`${dayIdx}-${sIdx}`] || 'D';
+            if (st === 'D' || st === 'IN') available++;
+        });
+        const nextLimits = { ...dailyLimits };
+        if (nextLimits[dayIdx.toString()] >= available) {
+            delete nextLimits[dayIdx.toString()];
+        }
+        return nextLimits;
+    };
+
     const toggleTeacherAvailability = (dayIdx: number, slotIdx: number) => {
         const key = `${dayIdx}-${slotIdx}`;
         setData(prev => ({
@@ -40,7 +58,12 @@ export const TeacherAvailabilityManager: React.FC<TeacherAvailabilityManagerProp
                     else if (current === 'IN') next = 'ND';
                     else if (current === 'ND') next = 'D';
 
-                    return { ...t, availability: { ...t.availability, [key]: next } };
+                    const nextAvailability = { ...t.availability, [key]: next };
+                    return {
+                        ...t,
+                        availability: nextAvailability,
+                        dailyLimits: clampDayLimit(nextAvailability, t.dailyLimits, dayIdx)
+                    };
                 }
                 return t;
             })
@@ -61,7 +84,14 @@ export const TeacherAvailabilityManager: React.FC<TeacherAvailabilityManagerProp
 
         setData(prev => ({
             ...prev,
-            teachers: prev.teachers.map(t => t.id === teacherId ? { ...t, availability: newAvailability } : t)
+            teachers: prev.teachers.map(t => {
+                if (t.id !== teacherId) return t;
+                let nextLimits = t.dailyLimits;
+                activeDays.forEach((_, dayIdx) => {
+                    nextLimits = clampDayLimit(newAvailability, nextLimits, dayIdx);
+                });
+                return { ...t, availability: newAvailability, dailyLimits: nextLimits };
+            })
         }));
     };
 
@@ -79,7 +109,11 @@ export const TeacherAvailabilityManager: React.FC<TeacherAvailabilityManagerProp
 
         setData(prev => ({
             ...prev,
-            teachers: prev.teachers.map(t => t.id === teacherId ? { ...t, availability: newAvailability } : t)
+            teachers: prev.teachers.map(t => t.id === teacherId ? {
+                ...t,
+                availability: newAvailability,
+                dailyLimits: clampDayLimit(newAvailability, t.dailyLimits, dayIdx)
+            } : t)
         }));
     };
 

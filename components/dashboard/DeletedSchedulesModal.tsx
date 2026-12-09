@@ -18,6 +18,7 @@ export const DeletedSchedulesModal: React.FC<DeletedSchedulesModalProps> = ({
     const [deletedSchedules, setDeletedSchedules] = useState<SetupData[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [restoringId, setRestoringId] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
         if (isOpen) {
@@ -27,11 +28,13 @@ export const DeletedSchedulesModal: React.FC<DeletedSchedulesModalProps> = ({
 
     const loadDeletedSchedules = async () => {
         setIsLoading(true);
+        setError(null);
         try {
             const data = await scheduleService.getDeletedSchedules();
             setDeletedSchedules(data);
-        } catch (error) {
-            console.error('Failed to load deleted schedules', error);
+        } catch (err) {
+            console.error('Failed to load deleted schedules', err);
+            setError('Não foi possível carregar a lixeira. Tente novamente.');
         } finally {
             setIsLoading(false);
         }
@@ -39,14 +42,16 @@ export const DeletedSchedulesModal: React.FC<DeletedSchedulesModalProps> = ({
 
     const handleRestore = async (id: string) => {
         setRestoringId(id);
+        setError(null);
         try {
             await scheduleService.restoreSchedule(id);
             // Remove from local list
             setDeletedSchedules(prev => prev.filter(s => s.id !== id));
             // Notify parent to refresh main list
             onRestore();
-        } catch (error) {
-            console.error('Failed to restore schedule', error);
+        } catch (err) {
+            console.error('Failed to restore schedule', err);
+            setError('Não foi possível restaurar este horário. Tente novamente.');
         } finally {
             setRestoringId(null);
         }
@@ -119,12 +124,19 @@ export const DeletedSchedulesModal: React.FC<DeletedSchedulesModalProps> = ({
                     )}
                 </div>
 
+                {error && (
+                    <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-900/20 dark:text-rose-200">
+                        <span>{error}</span>
+                        <button type="button" onClick={loadDeletedSchedules} className="text-xs font-bold underline">Tentar novamente</button>
+                    </div>
+                )}
+
                 {isLoading ? (
                     <div role="status" className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 py-14 dark:border-slate-700 dark:bg-slate-800/50">
                         <span className="material-symbols-outlined animate-spin text-3xl text-primary">refresh</span>
                         <span className="text-sm font-medium text-slate-500 dark:text-slate-400">Carregando horários excluídos...</span>
                     </div>
-                ) : deletedSchedules.length === 0 ? (
+                ) : !error && deletedSchedules.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/80 px-5 py-10 text-center dark:border-slate-700 dark:bg-slate-800/40 sm:py-12">
                         <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-white text-slate-400 shadow-sm dark:bg-slate-900 dark:text-slate-500">
                             <span className="material-symbols-outlined text-2xl">auto_delete</span>

@@ -15,8 +15,9 @@ export const Input: React.FC<InputProps> = ({
     id,
     ...props
 }) => {
-    const inputId = id || props.name;
-    const descriptionId = inputId ? `${inputId}-description` : undefined;
+    const generatedId = React.useId();
+    const inputId = id || props.name || generatedId;
+    const descriptionId = `${inputId}-description`;
 
     return (
         <div className={`flex flex-col gap-2 ${className}`}>

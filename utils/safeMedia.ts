@@ -65,8 +65,9 @@ export const safeInstitutionLogo = (value: string | null | undefined) => {
     return SAFE_LOGO.test(value) ? value : null;
 };
 
+const env = (import.meta as { env?: Record<string, string | undefined> }).env;
 const configuredSupabaseHost = (() => {
-    const rawUrl = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SUPABASE_URL;
+    const rawUrl = env?.VITE_SUPABASE_URL;
     if (!rawUrl || rawUrl.includes('placeholder')) return null;
     try {
         return new URL(rawUrl).hostname.toLowerCase();
@@ -78,7 +79,7 @@ const configuredSupabaseHost = (() => {
 export const isSupabaseStorageHost = (url: string) => {
     try {
         const host = new URL(url).hostname.toLowerCase();
-        if (configuredSupabaseHost) {
+        if (configuredSupabaseHost && env?.MODE !== 'test') {
             return host === configuredSupabaseHost;
         }
         return host === 'supabase.co' || host.endsWith('.supabase.co');

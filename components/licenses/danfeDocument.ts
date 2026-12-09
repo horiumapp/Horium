@@ -1,5 +1,6 @@
 import { domToCanvas } from 'modern-screenshot';
 import { jsPDF } from 'jspdf';
+import { formatBusinessDate } from '../../utils/businessDate';
 
 export interface DanfeLicense {
     id: string;
@@ -14,14 +15,10 @@ const escapeHtml = (value: string) =>
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 
-const formatDate = (dateString?: string | null) => {
-    if (!dateString) return '—';
-    const date = new Date(dateString.includes('T') ? dateString : `${dateString}T12:00:00`);
-    if (Number.isNaN(date.getTime())) return '—';
-    return new Intl.DateTimeFormat('pt-BR').format(date);
-};
+const formatDate = (dateString?: string | null) => formatBusinessDate(dateString, '—');
 
 const formatMoney = (value: number, digits = 2) =>
     value.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -244,7 +241,7 @@ const scopeDanfeCss = (css: string) =>
     });
 
 const danfeMarkupIsSafe = (value: string) =>
-    !/<\s*script|javascript\s*:|on[a-z]+\s*=/i.test(value);
+    !/<\s*script|javascript\s*:|<[^>]*\bon[a-z]+\s*=/i.test(value);
 
 export const getDanfeMarkup = (license: DanfeLicense, recipientName: string) => {
     const html = buildDanfeHtml(license, recipientName);

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { ticketService } from '../../services/ticketService';
@@ -19,6 +19,18 @@ export const TicketModal: React.FC<TicketModalProps> = ({ isOpen, onClose }) => 
     const [error, setError] = useState<string | null>(null);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const clearCloseTimer = () => {
+        if (closeTimerRef.current !== null) {
+            clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = null;
+        }
+    };
+
+    useEffect(() => {
+        return () => clearCloseTimer();
+    }, []);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -33,7 +45,9 @@ export const TicketModal: React.FC<TicketModalProps> = ({ isOpen, onClose }) => 
         try {
             await ticketService.createTicket({ subject, description }, imageFile || undefined);
             setSuccess(true);
-            setTimeout(() => {
+            clearCloseTimer();
+            closeTimerRef.current = setTimeout(() => {
+                closeTimerRef.current = null;
                 handleClose();
             }, 2000);
         } catch (err: any) {
@@ -45,6 +59,7 @@ export const TicketModal: React.FC<TicketModalProps> = ({ isOpen, onClose }) => 
     };
 
     const handleClose = () => {
+        clearCloseTimer();
         setSubject('');
         setDescription('');
         setImageFile(null);

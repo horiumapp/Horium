@@ -71,7 +71,7 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
                     </div>
 
                     <div className="flex justify-center gap-4 pt-6">
-                        <Button onClick={onBack} variant="outline" className="px-8">
+                        <Button onClick={onBack} variant="secondary" className="px-8">
                             Voltar
                         </Button>
                         <Button
@@ -121,7 +121,7 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
                 </div>
 
                 <div className="flex flex-col md:flex-row items-center gap-4 pt-4">
-                    <Button onClick={() => setStep('config')} variant="outline" className="w-full md:w-auto">
+                    <Button onClick={() => setStep('config')} variant="secondary" className="w-full md:w-auto">
                         Refazer Cálculo
                     </Button>
                     <Button onClick={() => setStep('form')} className="w-full md:w-auto px-8 text-lg shadow-xl">
@@ -165,7 +165,7 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
                 </div>
 
                 <div className="flex justify-center gap-4 pt-8">
-                    <Button onClick={() => setStep('result')} variant="outline">Voltar</Button>
+                    <Button onClick={() => setStep('result')} variant="secondary">Voltar</Button>
                     <Button onClick={() => setStep('proposal')} className="px-10 text-lg shadow-xl">
                         Gerar Documento
                     </Button>
@@ -226,7 +226,7 @@ export const BudgetRequest: React.FC<BudgetRequestProps> = ({ onBack }) => {
                 </div>
 
                 <div className="bg-gray-50 p-6 border-t border-gray-200 flex flex-wrap gap-4 print:hidden">
-                    <Button onClick={() => window.print()} variant="outline" className="flex items-center gap-2">
+                    <Button onClick={() => window.print()} variant="secondary" className="flex items-center gap-2">
                         <span className="material-symbols-outlined text-sm">print</span> Imprimir / Salvar PDF
                     </Button>
                     <Button onClick={() => setStep('config')} className="flex items-center gap-2">

@@ -20,8 +20,9 @@ export const Select: React.FC<SelectProps> = ({
     id,
     ...props
 }) => {
-    const selectId = id || props.name;
-    const descriptionId = selectId ? `${selectId}-description` : undefined;
+    const generatedId = React.useId();
+    const selectId = id || props.name || generatedId;
+    const descriptionId = `${selectId}-description`;
 
     return (
         <div className={`flex flex-col gap-2 ${className}`}>

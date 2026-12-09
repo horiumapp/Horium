@@ -41,4 +41,17 @@ describe('Pix EMV Payload Generator', () => {
         expect(payload).toContain('Escola Sao Cristovao');
         expect(payload).toContain('Ribeirao Preto');
     });
+
+    it('rejeita chave vazia/longa e valores inválidos, sanitizando txid', () => {
+        expect(() => generatePixPayload('', 10)).toThrow();
+        expect(() => generatePixPayload('a'.repeat(78), 10)).toThrow();
+        expect(() => generatePixPayload('chave@teste.com', 0)).toThrow();
+        expect(() => generatePixPayload('chave@teste.com', Number.NaN)).toThrow();
+
+        const payload = generatePixPayload('chave@teste.com', 25, '   ', '   ', 'TX-123!');
+        expect(payload).toContain('5910Horium App');
+        expect(payload).toContain('6009Sao Paulo');
+        expect(payload).toContain('0505TX123');
+        expect(payload).toMatch(/6304[0-9A-F]{4}$/);
+    });
 });

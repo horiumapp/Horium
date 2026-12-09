@@ -23,6 +23,8 @@ interface Step2WeekConfigProps {
     onBack: () => void;
 }
 
+const WEEKDAYS_ORDER = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
+
 export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
     startHour, setStartHour,
     startMinute, setStartMinute,
@@ -37,6 +39,14 @@ export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
     const handleNext = () => {
         if (activeDays.length === 0) {
             alert('Selecione pelo menos um dia ativo para a semana.');
+            return;
+        }
+        if (!Number.isFinite(durationMinute) || durationMinute < 10 || durationMinute > 180) {
+            alert('A duração da aula deve estar entre 10 e 180 minutos.');
+            return;
+        }
+        if (!Number.isFinite(lessonsPerDayGlobal) || lessonsPerDayGlobal < 1 || lessonsPerDayGlobal > 15) {
+            alert('A quantidade de aulas por dia deve estar entre 1 e 15.');
             return;
         }
         onNext();
@@ -57,11 +67,14 @@ export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
     };
 
     const updateInterval = (id: string, field: keyof IntervalConfig, value: number) => {
-        setIntervals(intervals.map(i => i.id === id ? { ...i, [field]: value } : i));
+        const safeValue = Number.isFinite(value) ? Math.max(1, value) : 1;
+        setIntervals(intervals.map(i => i.id === id ? { ...i, [field]: safeValue } : i));
     };
 
-    const toggleItemInList = (list: string[], item: string) =>
-        list.includes(item) ? list.filter(i => i !== item) : [...list, item];
+    const toggleItemInList = (list: string[], item: string) => {
+        const next = list.includes(item) ? list.filter(i => i !== item) : [...list, item];
+        return [...next].sort((a, b) => WEEKDAYS_ORDER.indexOf(a) - WEEKDAYS_ORDER.indexOf(b));
+    };
 
     const gridRows = useMemo(() => {
         let currentTotalMinutes = startHour * 60 + startMinute;
@@ -117,10 +130,12 @@ export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
                         <Input
                             label="Duração Aula (min)"
                             type="number"
+                            min={10}
+                            max={180}
                             value={durationMinute || ''}
                             onChange={e => {
                                 const val = parseInt(e.target.value, 10);
-                                setDurationMinute(isNaN(val) ? 0 : val);
+                                setDurationMinute(isNaN(val) ? 0 : Math.min(180, Math.max(0, val)));
                             }}
                         />
                         <Input
@@ -131,7 +146,13 @@ export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
                             value={lessonsPerDayGlobal || ''}
                             onChange={e => {
                                 const val = parseInt(e.target.value, 10);
-                                setLessonsPerDayGlobal(isNaN(val) ? 0 : val);
+                                const clamped = isNaN(val) ? 0 : Math.min(15, Math.max(0, val));
+                                setLessonsPerDayGlobal(clamped);
+                                if (clamped >= 2) {
+                                    setIntervals(intervals.filter(int => int.afterLesson < clamped));
+                                } else {
+                                    setIntervals([]);
+                                }
                             }}
                         />
                     </div>
@@ -169,9 +190,14 @@ export const Step2WeekConfig: React.FC<Step2WeekConfigProps> = ({
                                         <span className="text-[9px] font-black text-gray-400 uppercase">Duração (min)</span>
                                         <input
                                             type="number"
+                                            min={1}
+                                            max={120}
                                             className="h-10 bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 rounded-lg text-xs font-bold w-full"
                                             value={int.durationMinutes}
-                                            onChange={e => updateInterval(int.id, 'durationMinutes', parseInt(e.target.value))}
+                                            onChange={e => {
+                                                const parsed = parseInt(e.target.value, 10);
+                                                updateInterval(int.id, 'durationMinutes', Number.isNaN(parsed) ? 1 : Math.min(120, Math.max(1, parsed)));
+                                            }}
                                         />
                                     </div>
                                     <button aria-label="Remover intervalo" onClick={() => handleRemoveInterval(int.id)} className="text-red-400 hover:text-red-600 self-end mb-2">

@@ -21,4 +21,13 @@ describe('getDanfeMarkup', () => {
         expect(markup.body).toContain('0 turmas');
         expect(markup.body).not.toMatch(/onerror/i);
     });
+
+    it('não bloqueia texto legítimo do destinatário contendo on...=', () => {
+        const markup = getDanfeMarkup(
+            { id: 'licenca-3', classes_amount: 2, value_paid: 30 },
+            'Escola online=2026'
+        );
+
+        expect(markup.body).toContain('Escola online=2026');
+    });
 });
