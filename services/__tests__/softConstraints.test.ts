@@ -412,4 +412,77 @@ describe('Soft constraints (qualidade sem quebrar hard)', () => {
     assertNoDoubleBooking(result.fixedLessons);
     }
   });
+
+  it('leva a aula para outro dia quando no mesmo dia só sobra a ponta', async () => {
+    const twoDays = ['Segunda', 'Terça'];
+    const pins: FixedLesson[] = [0, 1, 2].map(slot => ({
+      day: 'Terça',
+      slotIndex: slot,
+      classId: 'c1',
+      teacherId: 'h',
+      subjectId: 's2',
+      isManual: true,
+    }));
+    const result = await runGeneratorEngine(makeSetup({
+      weekConfig: {
+        activeDays: twoDays,
+        startHour: 7,
+        startMinute: 0,
+        durationMinute: 50,
+        lessonsPerDayGlobal: 4,
+        intervals: [],
+      },
+      schedule: twoDays.map(day => ({
+        day,
+        slots: Array.from({ length: 4 }, (_, slot) => ({
+          id: `${day}-${slot}`,
+          start: `${7 + slot}:00`,
+          end: `${7 + slot}:50`,
+          type: 'AULA' as const,
+        })),
+      })),
+      subjects: [
+        { id: 's1', name: 'Ciências', shortName: 'CIEN', color: '#1259bd', category: 'Exatas' },
+        { id: 's2', name: 'História', shortName: 'HIST', color: '#888888', category: 'Humanas' },
+      ],
+      classes: [
+        {
+          id: 'c1',
+          name: '3º 06',
+          students: 30,
+          room: '1',
+          subjects: ['s1', 's2'],
+          lessonsPerSubject: { s1: 2, s2: 3 },
+        },
+      ],
+      teachers: [
+        {
+          id: 't',
+          name: 'Adriano',
+          department: '',
+          subjects: ['s1'],
+          shifts: ['Integral'],
+          availability: { '0-1': 'ND', '0-2': 'ND' },
+          classAssignments: { s1: { c1: 'OBRIGATORIAMENTE' } },
+        },
+        {
+          id: 'h',
+          name: 'Helena',
+          department: '',
+          subjects: ['s2'],
+          shifts: ['Integral'],
+          availability: { '0-0': 'ND', '0-1': 'ND', '0-2': 'ND', '0-3': 'ND', '1-3': 'ND' },
+          classAssignments: { s2: { c1: 'OBRIGATORIAMENTE' } },
+        },
+      ],
+      fixedLessons: pins,
+      generalGrouping: 'Agrupar no máximo 2 aulas por dia SEGUIDAS',
+    }));
+
+    expect(result.failures).toHaveLength(0);
+    const mine = result.fixedLessons.filter(lesson => lesson.teacherId === 't');
+    expect(mine).toHaveLength(2);
+    expect(new Set(mine.map(lesson => lesson.day)).size).toBe(2);
+    assertNoDoubleBooking(result.fixedLessons);
+  });
 });

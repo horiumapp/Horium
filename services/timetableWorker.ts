@@ -2539,8 +2539,8 @@ export async function runGeneratorEngine(
         // Junta as aulas do mesmo professor na mesma turma no mesmo dia.
         // Não pode dar a primeira no 2º tempo e voltar só no 6º se existir um horário mais perto.
         if (seed && softOpts.minimizeMovement !== false) {
-            const sameClassSpread = () => {
-                let cost = 0;
+            const spreadByPair = () => {
+                const costs = new Map<string, number>();
                 const groups = new Map<string, FixedLesson[]>();
                 for (const lesson of currentFixed) {
                     if (lesson.slotIndex < 0) continue;
@@ -2549,16 +2549,29 @@ export async function runGeneratorEngine(
                     if (list) list.push(lesson);
                     else groups.set(key, [lesson]);
                 }
-                for (const lessons of groups.values()) {
+                for (const [key, lessons] of groups) {
                     if (lessons.length < 2) continue;
                     lessons.sort((a, b) => a.slotIndex - b.slotIndex);
+                    let cost = 0;
                     for (let index = 1; index < lessons.length; index++) {
                         const gap = lessons[index].slotIndex - lessons[index - 1].slotIndex - 1;
                         if (gap >= 2) cost += gap * gap * 5;
                         else if (gap === 1) cost += 1;
                     }
+                    if (cost > 0) costs.set(key, cost);
                 }
-                return cost;
+                return costs;
+            };
+            const spreadImproves = (before: Map<string, number>, after: Map<string, number>) => {
+                let better = false;
+                const keys = new Set([...before.keys(), ...after.keys()]);
+                for (const key of keys) {
+                    const next = after.get(key) || 0;
+                    const prev = before.get(key) || 0;
+                    if (next > prev) return false;
+                    if (next < prev) better = true;
+                }
+                return better;
             };
             const isPinned = (lesson: FixedLesson) => pinnedSlots.has(`${lesson.classId}|${lesson.day}|${lesson.slotIndex}`);
             const classAt = (classId: string, day: string, slot: number) => {
@@ -2573,19 +2586,37 @@ export async function runGeneratorEngine(
                 if (di === undefined || ti === undefined) return undefined;
                 return teacherOcc[tPos(ti, di, slot)];
             };
-            const allowed = (lesson: FixedLesson, slot: number) => {
-                const di = dayIndex.get(lesson.day);
-                const ci = classIdx.get(lesson.classId);
-                const ti = teacherIdx.get(lesson.teacherId);
+            const allowedAt = (teacherId: string, classId: string, day: string, slot: number) => {
+                const di = dayIndex.get(day);
+                const ci = classIdx.get(classId);
+                const ti = teacherIdx.get(teacherId);
                 if (di === undefined || ci === undefined || ti === undefined) return false;
                 const bit = 1 << slot;
                 return !(classNd[cOff(ci, di)] & bit) && !(teacherNd[tOff(ti, di)] & bit);
             };
-            const commitMoves = (moves: { lesson: FixedLesson; slot: number }[], before: number) => {
+            const allowed = (lesson: FixedLesson, slot: number) => allowedAt(lesson.teacherId, lesson.classId, lesson.day, slot);
+            const lessonsOnDay = (teacherId: string, day: string) => {
+                let count = 0;
+                for (const lesson of currentFixed) {
+                    if (lesson.teacherId === teacherId && lesson.day === day && lesson.slotIndex >= 0) count++;
+                }
+                return count;
+            };
+            const withinDailyLimit = (teacherId: string, day: string, extra: number) => {
+                const di = dayIndex.get(day);
+                const ti = teacherIdx.get(teacherId);
+                if (di === undefined || ti === undefined) return false;
+                return lessonsOnDay(teacherId, day) + extra <= teacherLimit[tOff(ti, di)];
+            };
+            const commitRelocation = (moves: { lesson: FixedLesson; day: string; slot: number }[]) => {
                 if (moves.length === 0 || moves.some(move => isPinned(move.lesson))) return false;
-                const snapshot = moves.map(move => move.lesson.slotIndex);
+                const before = spreadByPair();
+                const snapshot = moves.map(move => ({ day: move.lesson.day, slot: move.lesson.slotIndex }));
                 for (const move of moves) removeLesson(move.lesson);
-                for (const move of moves) move.lesson.slotIndex = move.slot;
+                for (const move of moves) {
+                    move.lesson.day = move.day;
+                    move.lesson.slotIndex = move.slot;
+                }
                 for (const move of moves) placeLesson(move.lesson);
                 const sane = moves.every(move => {
                     const di = dayIndex.get(move.lesson.day);
@@ -2604,12 +2635,18 @@ export async function runGeneratorEngine(
                     [move.lesson],
                     true
                 ));
-                if (sane && grouped && sameClassSpread() < before) return true;
+                if (sane && grouped && spreadImproves(before, spreadByPair())) return true;
                 for (const move of moves) removeLesson(move.lesson);
-                moves.forEach((move, index) => { move.lesson.slotIndex = snapshot[index]; });
+                moves.forEach((move, index) => {
+                    move.lesson.day = snapshot[index].day;
+                    move.lesson.slotIndex = snapshot[index].slot;
+                });
                 for (const move of moves) placeLesson(move.lesson);
                 return false;
             };
+            const commitMoves = (moves: { lesson: FixedLesson; slot: number }[]) => (
+                commitRelocation(moves.map(move => ({ lesson: move.lesson, day: move.lesson.day, slot: move.slot })))
+            );
             const planInto = (
                 lesson: FixedLesson,
                 slot: number,
@@ -2638,7 +2675,7 @@ export async function runGeneratorEngine(
                 }
                 return plan;
             };
-            const tryPull = (mover: FixedLesson, anchor: FixedLesson, before: number) => {
+            const tryPull = (mover: FixedLesson, anchor: FixedLesson) => {
                 if (isPinned(mover)) return false;
                 const oldDistance = Math.abs(mover.slotIndex - anchor.slotIndex);
                 const candidates: number[] = [];
@@ -2652,7 +2689,62 @@ export async function runGeneratorEngine(
                     const moves = [...plan.entries()]
                         .filter(([lesson, nextSlot]) => lesson.slotIndex !== nextSlot)
                         .map(([lesson, nextSlot]) => ({ lesson, slot: nextSlot }));
-                    if (commitMoves(moves, before)) return true;
+                    if (commitMoves(moves)) return true;
+                }
+                return false;
+            };
+            // O mesmo dia não tem vaga sem abrir outro intervalo. Leva uma das aulas
+            // para outro dia, trocando com quem consegue assumir o tempo que ficou livre.
+            const trySendAway = (lesson: FixedLesson) => {
+                if (isPinned(lesson)) return false;
+                const originDay = lesson.day;
+                const originSlot = lesson.slotIndex;
+                for (const day of originalDays) {
+                    if (day === originDay) continue;
+                    const siblings = currentFixed.filter(item =>
+                        item !== lesson
+                        && item.teacherId === lesson.teacherId
+                        && item.classId === lesson.classId
+                        && item.day === day
+                        && item.slotIndex >= 0
+                    );
+                    const slots: number[] = [];
+                    for (let slot = 0; slot < slotsPerDay; slot++) {
+                        if (siblings.length > 0 && !siblings.some(item => Math.abs(item.slotIndex - slot) === 1)) continue;
+                        if (!allowedAt(lesson.teacherId, lesson.classId, day, slot)) continue;
+                        if (teacherAt(lesson.teacherId, day, slot)) continue;
+                        slots.push(slot);
+                    }
+                    slots.sort((a, b) => {
+                        const emptyA = classAt(lesson.classId, day, a) ? 1 : 0;
+                        const emptyB = classAt(lesson.classId, day, b) ? 1 : 0;
+                        return emptyA - emptyB;
+                    });
+                    for (const slot of slots) {
+                        const classMate = classAt(lesson.classId, day, slot);
+                        const moves: { lesson: FixedLesson; day: string; slot: number }[] = [
+                            { lesson, day, slot },
+                        ];
+                        if (classMate) {
+                            if (isPinned(classMate) || classMate.teacherId === lesson.teacherId) continue;
+                            const keepsADouble = currentFixed.some(item =>
+                                item !== classMate
+                                && item.teacherId === classMate.teacherId
+                                && item.classId === classMate.classId
+                                && item.day === classMate.day
+                                && item.slotIndex >= 0
+                                && Math.abs(item.slotIndex - classMate.slotIndex) === 1
+                            );
+                            if (keepsADouble) continue;
+                            if (!allowedAt(classMate.teacherId, classMate.classId, originDay, originSlot)) continue;
+                            const blocker = teacherAt(classMate.teacherId, originDay, originSlot);
+                            if (blocker && blocker !== lesson) continue;
+                            if (!withinDailyLimit(classMate.teacherId, originDay, 1)) continue;
+                            moves.push({ lesson: classMate, day: originDay, slot: originSlot });
+                        }
+                        if (!withinDailyLimit(lesson.teacherId, day, 1)) continue;
+                        if (commitRelocation(moves)) return true;
+                    }
                 }
                 return false;
             };
@@ -2673,8 +2765,12 @@ export async function runGeneratorEngine(
                         const earlier = lessons[index - 1];
                         const later = lessons[index];
                         if (later.slotIndex - earlier.slotIndex <= 1) continue;
-                        const before = sameClassSpread();
-                        if (tryPull(later, earlier, before) || tryPull(earlier, later, before)) {
+                        const gap = later.slotIndex - earlier.slotIndex - 1;
+                        if (
+                            tryPull(later, earlier)
+                            || tryPull(earlier, later)
+                            || (gap >= 2 && (trySendAway(later) || trySendAway(earlier)))
+                        ) {
                             improved = true;
                             break;
                         }
