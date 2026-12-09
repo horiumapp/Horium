@@ -12,6 +12,7 @@ interface TimetableResultViewProps {
     onReprocess?: () => void;
     onLicenseNeeded?: () => void;
     activeLicenseStatus?: string;
+    isAdmin?: boolean;
     isStandalonePage?: boolean;
 }
 
@@ -22,6 +23,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
     setData,
     onReprocess,
     activeLicenseStatus,
+    isAdmin,
     onLicenseNeeded,
     isStandalonePage = false,
 }) => {
@@ -29,11 +31,12 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
     const logoSrc = safeInstitutionLogo(normalizedData.institution?.logo);
     const [rejectedLogo, setRejectedLogo] = useState<string | null>(null);
     const schoolLogo = logoSrc && rejectedLogo !== logoSrc ? logoSrc : null;
-    const isLocked = !normalizedData.isLicensed && activeLicenseStatus !== 'Aprovado';
+    const isLocked = !normalizedData.isLicensed && !isAdmin;
     const [viewMode, setViewMode] = useState<ViewMode>('WEEKLY');
     const [showFailureDetails, setShowFailureDetails] = useState(false);
     const [isEditMode, setIsEditMode] = useState(false);
     const [selectedSlot, setSelectedSlot] = useState<{ day: string; slotIndex: number; classId: string; teacherId: string } | null>(null);
+    const [editFeedback, setEditFeedback] = useState<string | null>(null);
 
     const activeDays = useMemo(() => {
         return normalizedData.weekConfig?.activeDays && normalizedData.weekConfig.activeDays.length > 0
@@ -47,15 +50,16 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
 
     // Carrega a solução protegida sob demanda se a grade estiver licenciada e a solução ainda não estiver em memória
     useEffect(() => {
-        if (!isLocked && data.id && (!data.fixedLessons || data.fixedLessons.length === 0) && setData) {
-            scheduleService.getScheduleSolution(data.id)
-                .then(solution => {
-                    if (solution && solution.length > 0) {
-                        setData(prev => ({ ...prev, fixedLessons: solution }));
-                    }
-                })
-                .catch(err => console.warn("Aviso ao carregar solução da grade:", err.message));
-        }
+        const currentId = data.id;
+        if (isLocked || !currentId || (data.fixedLessons && data.fixedLessons.length > 0) || !setData) return;
+        let active = true;
+        scheduleService.getScheduleSolution(currentId)
+            .then(solution => {
+                if (!active || !solution || solution.length === 0) return;
+                setData(prev => (prev.id === currentId ? { ...prev, fixedLessons: solution } : prev));
+            })
+            .catch(err => console.warn("Aviso ao carregar solução da grade:", err.message));
+        return () => { active = false; };
     }, [isLocked, data.id]);
 
     const handlePrint = () => {
@@ -108,6 +112,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
         setViewMode(mode);
         setIsEditMode(false);
         setSelectedSlot(null);
+        setEditFeedback(null);
         if (mode === 'WEEKLY') {
             setSelectedId('general-week');
             setSelectedDayIndex(0);
@@ -154,49 +159,93 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
         return { allocated, total };
     }, [normalizedData.fixedLessons, normalizedData.failures, selectedId, viewMode, normalizedData.classes, normalizedData.teachers]);
 
-    const checkMovePossibility = (teacherId: string, classId: string, day: string, slotIndex: number, currentFixed: FixedLesson[]) => {
-        const teacherConflict = currentFixed.some(fl => fl.day === day && fl.slotIndex === slotIndex && fl.teacherId === teacherId);
-        const classConflict = currentFixed.some(fl => fl.day === day && fl.slotIndex === slotIndex && fl.classId === classId);
+    const checkMovePossibility = (
+        teacherId: string,
+        classId: string,
+        day: string,
+        slotIndex: number,
+        currentFixed: FixedLesson[],
+        ignoreLesson?: { day: string; slotIndex: number; classId: string; teacherId: string }
+    ) => {
+        const isIgnored = (fl: FixedLesson) =>
+            ignoreLesson &&
+            fl.day === ignoreLesson.day &&
+            fl.slotIndex === ignoreLesson.slotIndex &&
+            fl.classId === ignoreLesson.classId &&
+            fl.teacherId === ignoreLesson.teacherId;
+
+        const teacherConflict = currentFixed.some(fl => !isIgnored(fl) && fl.day === day && fl.slotIndex === slotIndex && fl.teacherId === teacherId);
+        const classConflict = currentFixed.some(fl => !isIgnored(fl) && fl.day === day && fl.slotIndex === slotIndex && fl.classId === classId);
 
         const dIdx = activeDays.indexOf(day);
-        const teacherAvail = normalizedData.teachers.find(t => t.id === teacherId)?.availability?.[`${dIdx}-${slotIndex}`] !== 'ND';
+        const teacher = normalizedData.teachers.find(t => t.id === teacherId);
+        const teacherAvail = teacher?.availability?.[`${dIdx}-${slotIndex}`] !== 'ND';
         const classAvail = normalizedData.classes.find(c => c.id === classId)?.timeConstraints?.[`${dIdx}-${slotIndex}`] !== 'ND';
 
+        const dailyLimit = teacher?.dailyLimits?.[dIdx];
+        const teacherDayCount = currentFixed.filter(fl => !isIgnored(fl) && fl.teacherId === teacherId && fl.day === day).length;
+        const withinDailyLimit = dailyLimit === undefined || teacherDayCount + 1 <= dailyLimit;
+
         return {
-            possible: !teacherConflict && !classConflict && teacherAvail && classAvail,
+            possible: !teacherConflict && !classConflict && teacherAvail && classAvail && withinDailyLimit,
             teacherConflict,
             classConflict,
             teacherAvail,
-            classAvail
+            classAvail,
+            withinDailyLimit
         };
+    };
+
+    const describeMoveFailure = (check: ReturnType<typeof checkMovePossibility>, teacherName?: string) => {
+        if (!check.teacherAvail) return `${teacherName || 'O professor'} está indisponível (ND) neste horário.`;
+        if (!check.classAvail) return 'A turma possui bloqueio (ND) neste horário.';
+        if (check.teacherConflict) return `${teacherName || 'O professor'} já possui aula em outra turma neste horário.`;
+        if (!check.withinDailyLimit) return `${teacherName || 'O professor'} atingiu o limite diário de aulas neste dia.`;
+        if (check.classConflict) return 'A turma já possui uma aula neste horário.';
+        return 'Movimento não permitido neste horário.';
     };
 
     const handleCellClick = (dayIndex: number, slotIndex: number) => {
         if (!isEditMode || !setData) return;
 
         const day = activeDays[dayIndex];
-        const existingLesson = normalizedData.fixedLessons?.find(fl => fl.day === day && fl.slotIndex === slotIndex &&
+        const currentFixed = normalizedData.fixedLessons || [];
+        const existingLesson = currentFixed.find(fl => fl.day === day && fl.slotIndex === slotIndex &&
             (viewMode === 'CLASS' ? fl.classId === selectedId : fl.teacherId === selectedId));
 
         if (!selectedSlot) {
             if (existingLesson) {
                 setSelectedSlot({ day, slotIndex, classId: existingLesson.classId, teacherId: existingLesson.teacherId });
+                setEditFeedback(null);
             }
-        } else {
-            // Se clicar no mesmo, desseleciona
-            if (selectedSlot.day === day && selectedSlot.slotIndex === slotIndex) {
-                setSelectedSlot(null);
-                return;
-            }
+            return;
+        }
 
-            // Tenta mover
-            const { possible } = checkMovePossibility(selectedSlot.teacherId, selectedSlot.classId, day, slotIndex, normalizedData.fixedLessons || []);
+        // Se clicar no mesmo, desseleciona
+        if (selectedSlot.day === day && selectedSlot.slotIndex === slotIndex) {
+            setSelectedSlot(null);
+            setEditFeedback(null);
+            return;
+        }
 
-            if (possible) {
-                const newFixed = (normalizedData.fixedLessons || []).map(fl => {
+        // Troca entre duas aulas na mesma turma quando ambas as posições são válidas
+        if (existingLesson && viewMode === 'CLASS' && existingLesson.classId === selectedSlot.classId) {
+            const withoutBoth = currentFixed.filter(fl =>
+                !(fl.day === selectedSlot.day && fl.slotIndex === selectedSlot.slotIndex && fl.classId === selectedSlot.classId && fl.teacherId === selectedSlot.teacherId) &&
+                !(fl.day === existingLesson.day && fl.slotIndex === existingLesson.slotIndex && fl.classId === existingLesson.classId && fl.teacherId === existingLesson.teacherId)
+            );
+            const firstMove = checkMovePossibility(selectedSlot.teacherId, selectedSlot.classId, day, slotIndex, withoutBoth);
+            const secondMove = checkMovePossibility(existingLesson.teacherId, existingLesson.classId, selectedSlot.day, selectedSlot.slotIndex, withoutBoth);
+
+            if (firstMove.possible && secondMove.possible) {
+                const newFixed = currentFixed.map(fl => {
                     if (fl.day === selectedSlot.day && fl.slotIndex === selectedSlot.slotIndex &&
                         fl.classId === selectedSlot.classId && fl.teacherId === selectedSlot.teacherId) {
                         return { ...fl, day, slotIndex, isManual: true };
+                    }
+                    if (fl.day === existingLesson.day && fl.slotIndex === existingLesson.slotIndex &&
+                        fl.classId === existingLesson.classId && fl.teacherId === existingLesson.teacherId) {
+                        return { ...fl, day: selectedSlot.day, slotIndex: selectedSlot.slotIndex, isManual: true };
                     }
                     return fl;
                 });
@@ -207,54 +256,42 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                     pinnedLessons: manualLessons
                 }));
                 setSelectedSlot(null);
-            } else {
-                // Se clicar em outra aula, troca a seleção
-                if (existingLesson) {
-                    setSelectedSlot({ day, slotIndex, classId: existingLesson.classId, teacherId: existingLesson.teacherId });
-                } else {
-                    setSelectedSlot(null);
+                setEditFeedback('Aulas trocadas e fixadas manualmente.');
+                return;
+            }
+
+            const t1 = normalizedData.teachers.find(t => t.id === selectedSlot.teacherId)?.name;
+            const t2 = normalizedData.teachers.find(t => t.id === existingLesson.teacherId)?.name;
+            setEditFeedback(!firstMove.possible ? describeMoveFailure(firstMove, t1) : describeMoveFailure(secondMove, t2));
+            return;
+        }
+
+        // Tenta mover para slot livre
+        const moveCheck = checkMovePossibility(selectedSlot.teacherId, selectedSlot.classId, day, slotIndex, currentFixed, selectedSlot);
+
+        if (moveCheck.possible) {
+            const newFixed = currentFixed.map(fl => {
+                if (fl.day === selectedSlot.day && fl.slotIndex === selectedSlot.slotIndex &&
+                    fl.classId === selectedSlot.classId && fl.teacherId === selectedSlot.teacherId) {
+                    return { ...fl, day, slotIndex, isManual: true };
                 }
+                return fl;
+            });
+            const manualLessons = newFixed.filter(fl => fl.isManual);
+            setData(prev => ({
+                ...prev,
+                fixedLessons: newFixed,
+                pinnedLessons: manualLessons
+            }));
+            setSelectedSlot(null);
+            setEditFeedback(null);
+        } else {
+            const teacherName = normalizedData.teachers.find(t => t.id === selectedSlot.teacherId)?.name;
+            setEditFeedback(describeMoveFailure(moveCheck, teacherName));
+            if (existingLesson) {
+                setSelectedSlot({ day, slotIndex, classId: existingLesson.classId, teacherId: existingLesson.teacherId });
             }
         }
-    };
-
-    const getFailureSuggestion = (failure: any) => {
-        const teacher = normalizedData.teachers.find(t => t.id === failure.teacherId);
-        const subject = normalizedData.subjects.find(s => s.id === failure.subjectId);
-        const classroom = normalizedData.classes.find(c => c.id === failure.classId);
-        const slotsPerDay = normalizedData.schedule[0]?.slots.filter(s => s.type === 'AULA').length || 5;
-
-        const title = `${subject?.name || 'Disciplina'} (${classroom?.name || 'Turma'})`;
-        let explanation = failure.details || "";
-        let suggestion = "";
-
-        switch (failure.reason) {
-            case 'TEACHER_LIMIT':
-                explanation = explanation || `O professor ${teacher?.name} atingiu o limite de ${slotsPerDay} aulas em um único dia.`;
-                suggestion = failure.suggestions?.[0] || "Tente aumentar o limite diário de aulas do professor ou reduzir sua carga horária total.";
-                break;
-            case 'NO_AVAILABILITY':
-                explanation = explanation || `Não há horários livres que coincidam entre a turma e o professor ${teacher?.name}.`;
-                suggestion = failure.suggestions?.[0] || "Revise a grade de disponibilidade do professor e os horários de início da turma.";
-                break;
-            case 'CLASS_LIMIT':
-                explanation = explanation || "A turma atingiu o limite máximo de aulas desta matéria no mesmo dia.";
-                suggestion = failure.suggestions?.[0] || "Verifique se a carga horária semanal não ultrapassa a capacidade de dias da semana.";
-                break;
-            case 'CONFLICT':
-                explanation = explanation || "O professor já possui outra aula alocada neste mesmo horário.";
-                suggestion = failure.suggestions?.[0] || "Tente redistribuir as turmas ou verificar a carga horária do professor.";
-                break;
-            case 'NO_TEACHER':
-                explanation = explanation || `Não há professor elegível para esta disciplina na turma ${classroom?.name}.`;
-                suggestion = failure.suggestions?.[0] || "Atribua um professor como OBRIGATORIAMENTE ou PODERÁ para esta disciplina.";
-                break;
-            default:
-                explanation = explanation || "Ocorreu um conflito inesperado de horários.";
-                suggestion = failure.suggestions?.[0] || "Tente regerar a grade para buscar uma nova combinação aleatória.";
-        }
-
-        return { title, explanation, suggestion };
     };
 
     return (
@@ -341,6 +378,7 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                                     if (viewMode === 'WEEKLY') handleModeChange('CLASS');
                                     setIsEditMode(!isEditMode);
                                     setSelectedSlot(null);
+                                    setEditFeedback(null);
                                 }}
                                 aria-pressed={isEditMode}
                                 title={viewMode === 'WEEKLY' ? 'Editar horários por turma' : 'Alternar edição de horários'}
@@ -475,6 +513,11 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
                     </div>
 
                     {/* LOCK OVERLAY IF NOT LICENSED */}
+                    {isEditMode && editFeedback && !isLocked && (
+                        <div role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200 no-print">
+                            {editFeedback}
+                        </div>
+                    )}
                     <div className="relative flex-1">
                         {isLocked ? (
                             <div className="bg-white dark:bg-gray-900 border-2 border-dashed border-primary/30 rounded-3xl p-10 md:p-16 text-center flex flex-col items-center justify-center min-h-[420px] shadow-sm animate-in fade-in duration-300">

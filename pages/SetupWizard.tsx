@@ -19,15 +19,15 @@ interface SetupWizardProps {
   data: SetupData;
   setData: React.Dispatch<React.SetStateAction<SetupData>>;
   activeLicenseStatus?: string;
+  isAdmin?: boolean;
   onLicenseNeeded?: () => void;
-  onComplete?: () => void;
   onHoldAutosave?: () => void;
   onReleaseAutosave?: () => void;
   onPersistGenerated?: (snapshot: SetupData) => Promise<SetupData>;
   onSaveError?: (message: string | null) => void;
 }
 
-const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseStatus, onLicenseNeeded, onHoldAutosave, onReleaseAutosave, onPersistGenerated, onSaveError }) => {
+const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseStatus, isAdmin, onLicenseNeeded, onHoldAutosave, onReleaseAutosave, onPersistGenerated, onSaveError }) => {
   const [step, setStep] = useState(data.currentStep || 1);
   const [furthestStep, setFurthestStep] = useState(data.currentStep || 1);
   const [genProgress, setGenProgress] = useState(0);
@@ -175,8 +175,8 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
   const handleRegenerateIntelligence = async () => {
     if (isProcessingRef.current) return;
 
-    // Bloqueio de processamento se não possuir licença (aceita tanto por schedule quanto por conta aprovada)
-    const isEffectivelyLicensed = data.isLicensed || activeLicenseStatus === 'Aprovado';
+    // Bloqueio de processamento se não possuir licença da grade ou acesso de admin
+    const isEffectivelyLicensed = Boolean(data.isLicensed || isAdmin);
     if (!isEffectivelyLicensed) {
       onLicenseNeeded?.();
       return;
@@ -352,6 +352,7 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
             setData={setData}
             onReprocess={handleRegenerateIntelligence}
             activeLicenseStatus={activeLicenseStatus}
+            isAdmin={isAdmin}
             onLicenseNeeded={onLicenseNeeded}
           />
         );
@@ -391,6 +392,15 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
           <button
             onClick={() => {
               if (s.n <= furthestStep) {
+                if (isProcessingRef.current && s.n !== 7) {
+                  generationAbortRef.current?.abort();
+                  generationAbortRef.current = null;
+                  generationRunIdRef.current += 1;
+                  isProcessingRef.current = false;
+                  setGenProgress(0);
+                  setGenMessage('');
+                  onReleaseAutosave?.();
+                }
                 handleStepChange(s.n);
               }
             }}
