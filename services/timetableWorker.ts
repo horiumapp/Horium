@@ -2,6 +2,7 @@ import { SetupData, FixedLesson, SchedulingFailure, AvailabilityStatus } from '.
 import { ensureScheduleSlots } from '../utils/scheduleUtils';
 import { runPreflightFeasibility } from './enginePreflight';
 import { throwIfGeneratorAborted } from './generatorAbort';
+import { classReturns, dailyGroupingIssues, repairClassReturns, reusableWeek } from './classContinuity';
 
 export interface GroupingRule {
     maxDaily: number;
@@ -164,6 +165,8 @@ function diagnosePlacementFailure(opts: {
 
 export type RunGeneratorEngineOptions = {
     signal?: AbortSignal;
+    /** A grade exibida pode ser melhorada sem transformar aulas geradas em aulas fixas. */
+    previousLessons?: FixedLesson[];
     /** Quando > 0, cede ao event loop a cada N iterações (necessário para cancelar no fallback da main thread). */
     yieldEvery?: number;
 };
@@ -479,33 +482,33 @@ export async function runGeneratorEngine(
         return score;
     };
 
-    const runAttempt = (seed?: FixedLesson[]): { fixedLessons: FixedLesson[]; failures: SchedulingFailure[]; score: number } => {
-        // Distingue aulas manualmente fixadas pelo usuário do resultado de uma execução anterior
-        const totalRequestedLessons = data.classes.reduce(
-            (sum, c) => sum + Object.values(c.lessonsPerSubject || {}).reduce((a, b) => a + b, 0),
-            0
-        );
-
-        let candidateFixed: FixedLesson[] = (data.pinnedLessons && data.pinnedLessons.length > 0)
-            ? data.pinnedLessons
-            : (data.fixedLessons || []);
-
-        if (candidateFixed.some(fl => fl.isManual)) {
-            candidateFixed = candidateFixed.filter(fl => fl.isManual);
-        } else if (data.status === 'Finalizado' || candidateFixed.length >= Math.max(10, totalRequestedLessons * 0.8)) {
-            // Se o status já estiver Finalizado ou a quantidade de aulas for a grade completa,
-            // trata-se do resultado da rodada anterior. Ao reprocessar, a grade deve ser reconstruída do zero!
-            candidateFixed = [];
+    const totalRequested = data.classes.reduce((sum, c) => sum + Object.values(c.lessonsPerSubject || {}).reduce((a, b) => a + b, 0), 0);
+    const legacy = data.fixedLessons || [];
+    const manual = legacy.filter(l => l.isManual);
+    const pins = data.pinnedLessons?.length ? data.pinnedLessons : manual.length ? manual
+        : data.status === 'Finalizado' || legacy.length >= Math.max(10, totalRequested * 0.8) ? [] : legacy;
+    const initialFixed = pins.filter(l => classById.has(l.classId) && teacherById.has(l.teacherId) && subjectById.has(l.subjectId));
+    const repair = (board: FixedLesson[], budget: number) => repairClassReturns(
+        data, board, originalDays, slotsPerDay, getEffectiveGroupingRule, initialFixed, budget, options
+    );
+    const previous = options?.previousLessons;
+    let incumbent: FixedLesson[] | undefined;
+    if (previous?.length && softOpts.minimizeMovement !== false && reusableWeek(data, previous, originalDays, slotsPerDay, initialFixed)) {
+        const byCell = new Map(initialFixed.map(l => [`${l.classId}|${l.day}|${l.slotIndex}`, l]));
+        const prior = previous.map(({ isManual: _, ...l }) => byCell.get(`${l.classId}|${l.day}|${l.slotIndex}`) ?? l);
+        onProgress?.(5, 'Verificando a continuidade da grade anterior...');
+        incumbent = await repair(prior, 3500);
+        throwIfGeneratorAborted(signal);
+        if (incumbent !== prior && classReturns(incumbent).length === 0 && !dailyGroupingIssues(incumbent, getEffectiveGroupingRule).size) {
+            onProgress?.(100, 'Grade completa, sem retornos à mesma turma no dia.');
+            return { fixedLessons: incumbent, failures: [] };
         }
+    }
 
-        const initialFixed: FixedLesson[] = candidateFixed.filter(fl =>
-            data.classes.some(c => c.id === fl.classId) &&
-            data.teachers.some(t => t.id === fl.teacherId) &&
-            data.subjects.some(s => s.id === fl.subjectId)
-        );
+    const runAttempt = (seed?: FixedLesson[]): { fixedLessons: FixedLesson[]; failures: SchedulingFailure[]; score: number } => {
         let currentFixed: FixedLesson[] = seed
             ? seed.map(lesson => ({ ...lesson }))
-            : [...initialFixed];
+            : initialFixed.map(lesson => ({ ...lesson }));
         const failures: SchedulingFailure[] = [];
         const assignments: Assignment[] = [];
 
@@ -2927,17 +2930,13 @@ export async function runGeneratorEngine(
         const unresolved = bestResult.score === -Infinity || bestResult.failures.length > 0;
         const budget = unresolved ? conflictBudgetMs : completeBudgetMs;
         if (iter > 8 && (Date.now() - startTime) > budget) {
-            if (onProgress) {
-                onProgress(100, unresolved
-                    ? "Busca encerrada. A grade ficou com o menor número de conflitos encontrado."
-                    : "Grade ideal otimizada e finalizada!");
-            }
             break;
         }
 
         const attempt = runAttempt();
 
-        if (attempt.score > bestResult.score) {
+        if (bestResult.score === -Infinity || attempt.failures.length < bestResult.failures.length ||
+            (attempt.failures.length === bestResult.failures.length && attempt.score > bestResult.score)) {
             bestResult = attempt;
             stagnant = 0;
         } else {
@@ -2948,7 +2947,6 @@ export async function runGeneratorEngine(
 
         // A heurística já concentra professores e fecha janelas; para quando novas tentativas não melhoram a nota.
         if (bestResult.failures.length === 0 && stagnant >= 12) {
-            if (onProgress) onProgress(100, "Grade 100% completa e otimizada!");
             break;
         }
 
@@ -2959,9 +2957,19 @@ export async function runGeneratorEngine(
     }
 
     if (bestResult.fixedLessons.length > 0) {
+        onProgress?.(97, 'Conferindo os retornos à mesma turma em toda a escola...');
+        throwIfGeneratorAborted(signal);
         const keptFailures = bestResult.failures;
         const polished = runAttempt(bestResult.fixedLessons);
-        bestResult = { ...polished, failures: keptFailures };
+        bestResult = { ...polished, fixedLessons: await repair(polished.fixedLessons, 5000), failures: keptFailures };
+    }
+    if (incumbent) {
+        const oldIssues = dailyGroupingIssues(incumbent, getEffectiveGroupingRule).size;
+        const newIssues = dailyGroupingIssues(bestResult.fixedLessons, getEffectiveGroupingRule).size;
+        if (bestResult.failures.length || oldIssues < newIssues ||
+            (oldIssues === newIssues && classReturns(incumbent).length < classReturns(bestResult.fixedLessons).length)) {
+            bestResult = { fixedLessons: incumbent, failures: [], score: calculateScore(incumbent, []) };
+        }
     }
 
     throwIfGeneratorAborted(signal);
@@ -2979,10 +2987,10 @@ export async function runGeneratorEngine(
 if (typeof self !== 'undefined' && typeof window === 'undefined') {
     self.onmessage = async (e: MessageEvent) => {
         try {
-            const { setupData } = e.data;
+            const { setupData, previousLessons } = e.data;
             const result = await runGeneratorEngine(setupData, (progress, message) => {
                 self.postMessage({ type: 'PROGRESS', progress, message });
-            });
+            }, { previousLessons });
             self.postMessage({ type: 'SUCCESS', result });
         } catch (error: unknown) {
             const message = error instanceof Error ? error.message : 'Erro durante a geração do horário';

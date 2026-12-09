@@ -197,7 +197,7 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
 
       const schedule = generateSchedule(false);
       const source = dataRef.current;
-      // Ao reprocessar, limpamos a grade anterior, preservando apenas as aulas que foram manualmente fixadas pelo usuário
+      // Só fixações são obrigatórias; a grade exibida é uma sugestão móvel na etapa Resultado.
       const manualFixed = (source.pinnedLessons && source.pinnedLessons.length > 0)
         ? source.pinnedLessons
         : (source.fixedLessons || []).filter(fl => fl.isManual);
@@ -213,7 +213,7 @@ const SetupWizard: React.FC<SetupWizardProps> = ({ data, setData, activeLicenseS
         if (runId !== generationRunIdRef.current) return;
         setGenProgress(p);
         setGenMessage(m);
-      }, { signal: abortController.signal });
+      }, { signal: abortController.signal, previousLessons: step === 8 ? source.fixedLessons : undefined });
 
       if (runId !== generationRunIdRef.current || abortController.signal.aborted) return;
 

@@ -7,6 +7,7 @@ export type GenerateTimetableResult = { fixedLessons: FixedLesson[]; failures: S
 
 export type GenerateTimetableOptions = {
     signal?: AbortSignal;
+    previousLessons?: FixedLesson[];
 };
 
 /**
@@ -92,7 +93,7 @@ export const generateTimetable = async (
                 };
 
                 throwIfAborted();
-                worker.postMessage({ setupData: normalizedData });
+                worker.postMessage({ setupData: normalizedData, previousLessons: options?.previousLessons });
             });
         } catch (workerInitErr) {
             if (isGeneratorAbortError(workerInitErr)) {
@@ -106,5 +107,5 @@ export const generateTimetable = async (
     throwIfAborted();
     await new Promise(resolve => setTimeout(resolve, 0));
     throwIfAborted();
-    return runGeneratorEngine(normalizedData, onProgress, { signal, yieldEvery: 2 });
+    return runGeneratorEngine(normalizedData, onProgress, { ...options, signal, yieldEvery: 2 });
 };
