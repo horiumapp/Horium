@@ -538,7 +538,7 @@ const App: React.FC = () => {
         if (runId !== generationRunIdRef.current || abortController.signal.aborted) return;
         setGenerationProgress(progress);
         setGenerationMessage(message);
-      }, { signal: abortController.signal, previousLessons: view === AppView.RESULT ? setupData.fixedLessons : undefined });
+      }, { signal: abortController.signal, previousLessons: currentView === AppView.RESULT ? setupData.fixedLessons : undefined });
 
       if (abortController.signal.aborted || runId !== generationRunIdRef.current) return;
 
