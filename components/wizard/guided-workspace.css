@@ -21,7 +21,7 @@
 .gw-guide{padding:18px 12px}
 .gw-guide-title{color:var(--gw-muted);padding:0 4px;letter-spacing:.055em}
 .gw-meter{height:4px;margin:12px 4px 16px;border-radius:4px;background:var(--gw-line);overflow:hidden}
-.gw-meter i{display:block;height:100%;background:#356ce6;transition:width .25s ease}
+.gw-meter i{display:block;height:100%;background:#356ce6;transition:width .6s ease}
 .gw-guide ol{display:grid;gap:3px}
 .gw-step{display:flex;align-items:center;gap:10px;width:100%;padding:8px;color:var(--gw-muted);text-align:left;border-radius:8px;font-size:.82rem;font-weight:630;line-height:1.15}
 .gw-number{display:grid;place-items:center;flex:none;width:29px;height:29px;background:var(--gw-cool);border:1px solid var(--gw-line);border-radius:8px;font-size:.7rem;font-variant-numeric:tabular-nums}

@@ -2521,11 +2521,40 @@ export async function runGeneratorEngine(
     // Com aulas ainda de fora, continua a busca além da grade já completa.
     const conflictBudgetMs = 28000;
 
+    let reportedProgress = 5;
+    let lastProgressAt = 0;
+
     if (onProgress) {
-        onProgress(5, "Iniciando motor de balanceamento pedagógico...");
+        onProgress(reportedProgress, "Iniciando motor de balanceamento pedagógico...");
     }
 
-    const progressStep = Math.max(1, Math.floor(maxIters / 35));
+    // O percentual acompanha o tempo da busca, não o teto de 400 tentativas.
+    // A grade costuma fechar em poucos segundos, então a barra não pode ficar em 5% e saltar para 100%.
+    const reportSearchProgress = (force = false) => {
+        if (!onProgress) return;
+        const now = Date.now();
+        if (!force && now - lastProgressAt < 200) return;
+        const elapsed = now - startTime;
+        const placed = bestResult.score === -Infinity ? 0 : bestResult.fixedLessons.length;
+        const complete = bestResult.score !== -Infinity && bestResult.failures.length === 0;
+        // Sobe de forma contínua durante a busca e chega perto do fim
+        // no mesmo instante em que a grade costuma ficar pronta.
+        const next = elapsed < 8500
+            ? 8 + (elapsed / 8500) * 88
+            : 96;
+        const progress = Math.min(96, Math.max(reportedProgress, Math.round(next)));
+        if (!force && progress === reportedProgress) return;
+        lastProgressAt = now;
+        reportedProgress = progress;
+        const message = progress < 30
+            ? "Verificando disponibilidade dos professores..."
+            : progress < 68
+                ? `Distribuindo aulas e professores... (${placed} aulas alocadas)`
+                : complete
+                    ? "Otimizando a grade e a continuidade das aulas..."
+                    : `Ajustando os horários restantes... (${placed} aulas alocadas)`;
+        onProgress(progress, message);
+    };
 
     for (let iter = 1; iter <= maxIters; iter++) {
         throwIfGeneratorAborted(signal);
@@ -2557,6 +2586,8 @@ export async function runGeneratorEngine(
             stagnant++;
         }
 
+        reportSearchProgress();
+
         // A heurística já concentra professores e fecha janelas; para quando novas tentativas não melhoram a nota.
         if (bestResult.failures.length === 0 && stagnant >= 12) {
             if (onProgress) onProgress(100, "Grade 100% completa e otimizada!");
@@ -2565,16 +2596,7 @@ export async function runGeneratorEngine(
 
         // Parada antecipada: 100% da carga horária e um teto de refinamento
         if (bestResult.failures.length === 0 && (iter >= 40 || (Date.now() - startTime) > 8000)) {
-            if (onProgress) onProgress(100, "Grade 100% completa e otimizada!");
             break;
-        }
-
-        if (iter % progressStep === 0 && onProgress) {
-            const progress = Math.min(99, Math.max(5, Math.round((iter / maxIters) * 95)));
-            const msg = bestResult.failures.length === 0
-                ? `100% das aulas alocadas! Otimizando janelas e continuidade (${progress}%)...`
-                : `Alocando professores (${progress}%)... (${bestResult.fixedLessons.length} aulas alocadas)`;
-            onProgress(progress, msg);
         }
     }
 
