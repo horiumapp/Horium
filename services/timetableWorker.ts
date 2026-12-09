@@ -448,9 +448,11 @@ export async function runGeneratorEngine(
                 lessons.sort((a, b) => a.slotIndex - b.slotIndex);
                 for (let i = 1; i < lessons.length; i++) {
                     const gap = lessons[i].slotIndex - lessons[i - 1].slotIndex - 1;
-                    if (gap > 0) {
-                        score -= gap * (softOpts.minimizeMovement === false ? 800 : 1500);
-                    }
+                if (gap > 0) {
+                    // Voltar muito depois na mesma turma (2º tempo e 6º, por exemplo)
+                    // pesa mais do que uma janela comum. Um tempo de intervalo ainda é aceitável.
+                    score -= gap >= 2 ? gap * 12000 : 1500;
+                }
                 }
             }
         });
@@ -1062,6 +1064,17 @@ export async function runGeneratorEngine(
                     if ((start > 0 && (subjectBit & (1 << (start - 1)))) || (subjectBit & (1 << (start + block.size)))) {
                         score += 1.5;
                     }
+                }
+
+                // Quem já tem aula nessa turma neste dia continua perto, mesmo em outra disciplina.
+                const classBits = teacherClassMask.get(`${block.assignment.teacherId}|${block.assignment.classId}|${di}`) || 0;
+                if (classBits) {
+                    let nearest = slotsPerDay;
+                    for (let s = 0; s < slotsPerDay; s++) {
+                        if (classBits & (1 << s)) nearest = Math.min(nearest, Math.abs(s - start));
+                    }
+                    if (nearest <= block.size) score += 9;
+                    else score -= (nearest - 1) * 3;
                 }
 
                 score -= start * 0.05;
@@ -2507,6 +2520,118 @@ export async function runGeneratorEngine(
             }
         } else {
             failures.length = 0;
+        }
+
+        // Junta as aulas do mesmo professor na mesma turma no mesmo dia.
+        // Não pode dar a primeira no 2º tempo e voltar só no 6º se existir um horário mais perto.
+        if (softOpts.minimizeMovement !== false) {
+            const sameClassSpread = () => {
+                let cost = 0;
+                const groups = new Map<string, FixedLesson[]>();
+                for (const lesson of currentFixed) {
+                    if (lesson.slotIndex < 0) continue;
+                    const key = `${lesson.teacherId}|${lesson.classId}|${lesson.day}`;
+                    const list = groups.get(key);
+                    if (list) list.push(lesson);
+                    else groups.set(key, [lesson]);
+                }
+                for (const lessons of groups.values()) {
+                    if (lessons.length < 2) continue;
+                    lessons.sort((a, b) => a.slotIndex - b.slotIndex);
+                    for (let index = 1; index < lessons.length; index++) {
+                        const gap = lessons[index].slotIndex - lessons[index - 1].slotIndex - 1;
+                        if (gap >= 2) cost += gap * 4;
+                        else if (gap === 1) cost += 1;
+                    }
+                }
+                return cost;
+            };
+            const canOccupy = (lesson: FixedLesson, slot: number, ignore: FixedLesson[]) => {
+                const di = dayIndex.get(lesson.day);
+                const ci = classIdx.get(lesson.classId);
+                const ti = teacherIdx.get(lesson.teacherId);
+                if (di === undefined || ci === undefined || ti === undefined || slot < 0 || slot >= slotsPerDay) return false;
+                if ((classNd[cOff(ci, di)] & (1 << slot)) || (teacherNd[tOff(ti, di)] & (1 << slot))) return false;
+                const classHit = classOcc[cPos(ci, di, slot)];
+                if (classHit && !ignore.includes(classHit)) return false;
+                const teacherHit = teacherOcc[tPos(ti, di, slot)];
+                if (teacherHit && !ignore.includes(teacherHit)) return false;
+                return respectsGrouping(lesson.teacherId, lesson.classId, lesson.subjectId, lesson.day, slot, ignore);
+            };
+            const isPinned = (lesson: FixedLesson) => pinnedSlots.has(`${lesson.classId}|${lesson.day}|${lesson.slotIndex}`);
+            for (let pass = 0; pass < 8; pass++) {
+                const groups = new Map<string, FixedLesson[]>();
+                for (const lesson of currentFixed) {
+                    if (lesson.slotIndex < 0) continue;
+                    const key = `${lesson.teacherId}|${lesson.classId}|${lesson.day}`;
+                    const list = groups.get(key);
+                    if (list) list.push(lesson);
+                    else groups.set(key, [lesson]);
+                }
+                let improved = false;
+                for (const lessons of groups.values()) {
+                    if (lessons.length < 2) continue;
+                    lessons.sort((a, b) => a.slotIndex - b.slotIndex);
+                    for (let index = 1; index < lessons.length; index++) {
+                        const earlier = lessons[index - 1];
+                        const later = lessons[index];
+                        const gap = later.slotIndex - earlier.slotIndex - 1;
+                        if (gap < 2) continue;
+                        const before = sameClassSpread();
+                        const di = dayIndex.get(later.day);
+                        const ti = teacherIdx.get(later.teacherId);
+                        if (di === undefined || ti === undefined) continue;
+                        let done = false;
+                        if (!isPinned(later)) {
+                            for (let slot = earlier.slotIndex + 1; slot < later.slotIndex; slot++) {
+                                if (!canOccupy(later, slot, [later])) continue;
+                                const origin = later.slotIndex;
+                                removeLesson(later);
+                                later.slotIndex = slot;
+                                placeLesson(later);
+                                if (sameClassSpread() < before) {
+                                    done = true;
+                                    break;
+                                }
+                                removeLesson(later);
+                                later.slotIndex = origin;
+                                placeLesson(later);
+                            }
+                        }
+                        if (!done && !isPinned(later)) {
+                            for (let slot = earlier.slotIndex + 1; slot < later.slotIndex; slot++) {
+                                const other = teacherOcc[tPos(ti, di, slot)];
+                                if (!other || other === later || other.classId === later.classId || isPinned(other)) continue;
+                                const laterOrigin = later.slotIndex;
+                                const otherOrigin = other.slotIndex;
+                                if (!canOccupy(later, otherOrigin, [later, other]) || !canOccupy(other, laterOrigin, [later, other])) continue;
+                                removeLesson(later);
+                                removeLesson(other);
+                                later.slotIndex = otherOrigin;
+                                other.slotIndex = laterOrigin;
+                                placeLesson(later);
+                                placeLesson(other);
+                                if (sameClassSpread() < before) {
+                                    done = true;
+                                    break;
+                                }
+                                removeLesson(later);
+                                removeLesson(other);
+                                later.slotIndex = laterOrigin;
+                                other.slotIndex = otherOrigin;
+                                placeLesson(later);
+                                placeLesson(other);
+                            }
+                        }
+                        if (done) {
+                            improved = true;
+                            break;
+                        }
+                    }
+                    if (improved) break;
+                }
+                if (!improved) break;
+            }
         }
 
         const allFailures = structuralFailures.concat(failures);

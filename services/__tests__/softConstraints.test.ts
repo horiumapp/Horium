@@ -196,4 +196,57 @@ describe('Soft constraints (qualidade sem quebrar hard)', () => {
     expect(daysUsed.size).toBeGreaterThanOrEqual(3);
     assertNoDoubleBooking(result.fixedLessons);
   });
+
+  it('não deixa o professor sair da turma e voltar só no fim do dia', async () => {
+    const only = ['Segunda'];
+    const result = await runGeneratorEngine(makeSetup({
+      weekConfig: {
+        activeDays: only,
+        startHour: 7,
+        startMinute: 0,
+        durationMinute: 50,
+        lessonsPerDayGlobal: 7,
+        intervals: [],
+      },
+      schedule: only.map(day => ({
+        day,
+        slots: [0, 1, 2, 3, 4, 5, 6].map(i => ({
+          id: `${day}-${i}`,
+          start: `${7 + i}:00`,
+          end: `${8 + i}:00`,
+          type: 'AULA' as const,
+        })),
+      })),
+      subjects: [
+        { id: 'bio', name: 'Biologia', shortName: 'BIO', color: '#0d9488', category: 'Natureza' },
+        { id: 'cien', name: 'Ciências', shortName: 'CIEN', color: '#d97706', category: 'Natureza' },
+      ],
+      classes: [
+        { id: 'a', name: '3º 04', students: 30, room: '1', subjects: ['bio', 'cien'], lessonsPerSubject: { bio: 1, cien: 1 } },
+      ],
+      teachers: [
+        {
+          id: 't1',
+          name: 'Marina',
+          department: '',
+          subjects: ['bio', 'cien'],
+          shifts: ['Integral'],
+          classAssignments: {
+            bio: { a: 'OBRIGATORIAMENTE' },
+            cien: { a: 'OBRIGATORIAMENTE' },
+          },
+        },
+      ],
+      generalGrouping: 'Agrupar no máximo 2 aulas por dia SEGUIDAS',
+    }));
+
+    expect(result.failures).toHaveLength(0);
+    const slots = result.fixedLessons
+      .filter(lesson => lesson.classId === 'a' && lesson.teacherId === 't1')
+      .map(lesson => lesson.slotIndex)
+      .sort((a, b) => a - b);
+    expect(slots).toHaveLength(2);
+    expect(slots[1] - slots[0]).toBeLessThanOrEqual(2);
+    assertNoDoubleBooking(result.fixedLessons);
+  });
 });
