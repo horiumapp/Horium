@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Modal } from '../ui/Modal';
 import { SetupData, ClassAssignmentStatus } from '../../types';
 
@@ -14,10 +14,16 @@ export const TeacherAssignmentManager: React.FC<TeacherAssignmentManagerProps> =
     const teacher = data.teachers.find(t => t.id === teacherId);
     const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
 
+    useEffect(() => {
+        setActiveSubjectId(null);
+    }, [teacherId]);
+
     if (!teacher) return null;
 
     const teacherSubjects = data.subjects.filter(s => teacher.subjects.includes(s.id));
-    const effectiveActiveSubjectId = activeSubjectId || (teacherSubjects.length > 0 ? teacherSubjects[0].id : null);
+    const effectiveActiveSubjectId = (activeSubjectId && teacherSubjects.some(s => s.id === activeSubjectId))
+        ? activeSubjectId
+        : (teacherSubjects.length > 0 ? teacherSubjects[0].id : null);
     const activeSubject = teacherSubjects.find(s => s.id === effectiveActiveSubjectId);
     const relevantClasses = data.classes
         .filter(c => c.subjects.includes(activeSubject?.id || ''))
@@ -27,7 +33,7 @@ export const TeacherAssignmentManager: React.FC<TeacherAssignmentManagerProps> =
     const takenClasses: Record<string, string> = {}; // classId -> teacherName
     if (activeSubject) {
         data.teachers.forEach(t => {
-            if (t.id !== teacherId && t.classAssignments?.[activeSubject.id]) {
+            if (t.id !== teacherId && t.subjects?.includes(activeSubject.id) && t.classAssignments?.[activeSubject.id]) {
                 Object.entries(t.classAssignments[activeSubject.id]).forEach(([classId, status]) => {
                     if (status === 'OBRIGATORIAMENTE') {
                         takenClasses[classId] = t.name;

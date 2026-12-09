@@ -1,8 +1,7 @@
 
 import React, { useState } from 'react';
 import { Modal } from '../ui/Modal';
-import { SetupData, AvailabilityStatus } from '../../types';
-import { GROUPING_OPTIONS_2_LESSONS, GROUPING_OPTIONS_3_LESSONS, GROUPING_OPTIONS_4_LESSONS, GROUPING_OPTIONS_5_LESSONS, GROUPING_OPTIONS_10_LESSONS } from '../../constants';
+import { SetupData } from '../../types';
 
 interface ClassSubjectsManagerProps {
     classId: string | null;
@@ -23,7 +22,6 @@ export const ClassSubjectsManager: React.FC<ClassSubjectsManagerProps> = ({
 }) => {
     const selectedClass = data.classes.find(c => c.id === classId);
     const [isAddSubjectOpen, setIsAddSubjectOpen] = useState(false);
-    const [showSpecificTimeOptions, setShowSpecificTimeOptions] = useState(false);
     const [isSaved, setIsSaved] = useState(false);
 
     if (!selectedClass) return null;
@@ -48,15 +46,45 @@ export const ClassSubjectsManager: React.FC<ClassSubjectsManagerProps> = ({
 
     const toggleSubjectInClass = (subjectId: string) => {
         if (selectedClass.subjects.includes(subjectId)) {
-            // Remove
-            const newSubjects = selectedClass.subjects.filter(id => id !== subjectId);
-            const newLessons = { ...selectedClass.lessonsPerSubject };
-            delete newLessons[subjectId];
+            // Remove e limpa referências órfãs desta disciplina nesta turma
+            setData(prev => {
+                const updatedClasses = prev.classes.map(c => {
+                    if (c.id !== classId) return c;
+                    const newSubjects = c.subjects.filter(id => id !== subjectId);
+                    const newLessons = { ...c.lessonsPerSubject };
+                    delete newLessons[subjectId];
+                    return { ...c, subjects: newSubjects, lessonsPerSubject: newLessons };
+                });
 
-            setData(prev => ({
-                ...prev,
-                classes: prev.classes.map(c => c.id === classId ? { ...c, subjects: newSubjects, lessonsPerSubject: newLessons } : c)
-            }));
+                const updatedTeachers = prev.teachers.map(t => {
+                    if (!t.classAssignments?.[subjectId] || !classId || !(classId in t.classAssignments[subjectId])) return t;
+                    const subjectClasses = { ...t.classAssignments[subjectId] };
+                    delete subjectClasses[classId];
+                    return {
+                        ...t,
+                        classAssignments: {
+                            ...t.classAssignments,
+                            [subjectId]: subjectClasses
+                        }
+                    };
+                });
+
+                const nextAssignmentGroupings = { ...(prev.assignmentGroupings || {}) };
+                Object.keys(nextAssignmentGroupings).forEach(key => {
+                    if (key.endsWith(`|${classId}|${subjectId}`)) {
+                        delete nextAssignmentGroupings[key];
+                    }
+                });
+
+                return {
+                    ...prev,
+                    classes: updatedClasses,
+                    teachers: updatedTeachers,
+                    fixedLessons: (prev.fixedLessons || []).filter(fl => !(fl.classId === classId && fl.subjectId === subjectId)),
+                    pinnedLessons: (prev.pinnedLessons || []).filter(fl => !(fl.classId === classId && fl.subjectId === subjectId)),
+                    assignmentGroupings: nextAssignmentGroupings
+                };
+            });
         } else {
             // Add
             const newSubjects = [...selectedClass.subjects, subjectId];
@@ -95,26 +123,6 @@ export const ClassSubjectsManager: React.FC<ClassSubjectsManagerProps> = ({
             classes: prev.classes.map(c =>
                 c.id === classId
                     ? { ...c, lessonsPerSubject: { ...c.lessonsPerSubject, [subjectId]: count } }
-                    : c
-            )
-        }));
-    };
-
-    const handleUpdateSpecificTimeSubject = (subjectId: string, updates: { type?: string; time?: string }) => {
-        setData(prev => ({
-            ...prev,
-            classes: prev.classes.map(c =>
-                c.id === classId
-                    ? {
-                        ...c,
-                        specificTimeSubjects: {
-                            ...(c.specificTimeSubjects || {}),
-                            [subjectId]: {
-                                ...(c.specificTimeSubjects?.[subjectId] || { type: 'any' }),
-                                ...updates
-                            }
-                        }
-                    }
                     : c
             )
         }));
@@ -224,7 +232,7 @@ export const ClassSubjectsManager: React.FC<ClassSubjectsManagerProps> = ({
                                     <button onClick={selectAllSubjects} className="text-[9px] font-black text-primary uppercase hover:bg-primary/5 px-2 py-1 rounded">Vincular Todas</button>
                                 </div>
                                 <div className="grid grid-cols-3 gap-1.5">
-                                    {data.subjects.sort((a, b) => a.name.localeCompare(b.name)).map(s => (
+                                    {[...data.subjects].sort((a, b) => a.name.localeCompare(b.name)).map(s => (
                                         <button
                                             key={s.id}
                                             onClick={() => toggleSubjectInClass(s.id)}
@@ -315,26 +323,6 @@ export const ClassSubjectsManager: React.FC<ClassSubjectsManagerProps> = ({
                                 </div>
                                 <h4 className="text-xs font-black text-[#1a3b50] uppercase tracking-widest">A grade está vazia</h4>
                                 <p className="text-[10px] text-gray-400 font-bold max-w-[200px] leading-relaxed">Clique no botão superior para vincular as disciplinas desta turma.</p>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="flex gap-2 pt-2 border-t border-gray-50">
-                        <button
-                            onClick={() => setShowSpecificTimeOptions(!showSpecificTimeOptions)}
-                            className={`flex items-center gap-2 h-[30px] px-4 rounded-lg text-[9px] font-black uppercase transition-all ring-1 ring-inset ${showSpecificTimeOptions
-                                ? 'bg-amber-400 text-white ring-amber-500'
-                                : 'bg-white text-amber-600 ring-amber-200 hover:bg-amber-50'
-                                }`}
-                        >
-                            <span className="material-symbols-outlined text-[14px]">event_busy</span>
-                            Restrições de Horários Específicos
-                        </button>
-
-                        {showSpecificTimeOptions && (
-                            <div className="px-3 bg-amber-50 rounded-lg flex items-center gap-2 text-[9px] font-bold text-amber-700 animate-in fade-in slide-in-from-left-2 transition-all">
-                                <span className="material-symbols-outlined text-[14px]">info</span>
-                                Clique nos itens da tabela para definir preferências
                             </div>
                         )}
                     </div>

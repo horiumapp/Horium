@@ -31,20 +31,26 @@ export const Step3Subjects: React.FC<Step3SubjectsProps> = ({ data, setData, onN
     }, [data.subjects, editingSubjectId]);
 
     const handleAddSubject = () => {
-        if (!newSubject.name || !newSubject.shortName) return;
+        const trimmedName = (newSubject.name || '').trim();
+        const trimmedShort = (newSubject.shortName || '').trim();
+        if (!trimmedName || !trimmedShort) return;
 
+        let nextSubjectsList: Subject[];
         if (editingSubjectId) {
+            nextSubjectsList = data.subjects.map(s => s.id === editingSubjectId ? { ...s, ...newSubject as Subject, name: trimmedName, shortName: trimmedShort } : s);
             setData(prev => ({
                 ...prev,
-                subjects: prev.subjects.map(s => s.id === editingSubjectId ? { ...s, ...newSubject as Subject } : s)
+                subjects: prev.subjects.map(s => s.id === editingSubjectId ? { ...s, ...newSubject as Subject, name: trimmedName, shortName: trimmedShort } : s)
             }));
             setEditingSubjectId(null);
         } else {
-            const subject: Subject = { id: crypto.randomUUID(), ...newSubject as Subject };
+            const subject: Subject = { id: crypto.randomUUID(), ...newSubject as Subject, name: trimmedName, shortName: trimmedShort };
+            nextSubjectsList = [...data.subjects, subject];
             setData(prev => ({ ...prev, subjects: [...prev.subjects, subject] }));
         }
 
-        const nextAvailableColor = COLORS.find(c => !data.subjects.map(s => s.color).includes(c.hex))?.hex || COLORS[0].hex;
+        const nextUsedColors = nextSubjectsList.map(s => s.color);
+        const nextAvailableColor = COLORS.find(c => !nextUsedColors.includes(c.hex))?.hex || COLORS[0].hex;
         setNewSubject({ name: '', shortName: '', category: CATEGORIES[0], color: nextAvailableColor });
     };
 
@@ -60,12 +66,25 @@ export const Step3Subjects: React.FC<Step3SubjectsProps> = ({ data, setData, onN
     };
 
     const handleDeleteSubject = (id: string) => {
+        if (editingSubjectId === id) {
+            cancelEdit();
+        }
         setData(prev => {
             const updatedClasses = prev.classes.map(c => {
                 const newSubjects = c.subjects.filter(s => s !== id);
                 const newLessons = { ...c.lessonsPerSubject };
                 delete newLessons[id];
-                return { ...c, subjects: newSubjects, lessonsPerSubject: newLessons };
+                const newGroupingPerSubject = c.groupingPerSubject ? { ...c.groupingPerSubject } : undefined;
+                if (newGroupingPerSubject) delete newGroupingPerSubject[id];
+                const newSpecificTimeSubjects = c.specificTimeSubjects ? { ...c.specificTimeSubjects } : undefined;
+                if (newSpecificTimeSubjects) delete newSpecificTimeSubjects[id];
+                return {
+                    ...c,
+                    subjects: newSubjects,
+                    lessonsPerSubject: newLessons,
+                    ...(newGroupingPerSubject ? { groupingPerSubject: newGroupingPerSubject } : {}),
+                    ...(newSpecificTimeSubjects ? { specificTimeSubjects: newSpecificTimeSubjects } : {})
+                };
             });
 
             const updatedTeachers = prev.teachers.map(t => {
@@ -75,14 +94,21 @@ export const Step3Subjects: React.FC<Step3SubjectsProps> = ({ data, setData, onN
                 return { ...t, subjects: newSubjects, classAssignments: newClassAssignments };
             });
 
-            const updatedFixed = (prev.fixedLessons || []).filter(fl => fl.subjectId !== id);
+            const nextAssignmentGroupings = { ...(prev.assignmentGroupings || {}) };
+            Object.keys(nextAssignmentGroupings).forEach(key => {
+                if (key.endsWith(`|${id}`)) {
+                    delete nextAssignmentGroupings[key];
+                }
+            });
 
             return {
                 ...prev,
                 subjects: prev.subjects.filter(sub => sub.id !== id),
                 classes: updatedClasses,
                 teachers: updatedTeachers,
-                fixedLessons: updatedFixed
+                fixedLessons: (prev.fixedLessons || []).filter(fl => fl.subjectId !== id),
+                pinnedLessons: (prev.pinnedLessons || []).filter(fl => fl.subjectId !== id),
+                assignmentGroupings: nextAssignmentGroupings
             };
         });
     };

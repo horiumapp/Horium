@@ -40,16 +40,48 @@ export const Step5Teachers: React.FC<Step5TeachersProps> = ({ data, setData, act
     };
 
     const handleAddTeacher = () => {
-        if (!newTeacher.name) return;
+        const trimmedName = (newTeacher.name || '').trim();
+        if (!trimmedName) return;
 
         if (editingTeacherId) {
-            setData(prev => ({
-                ...prev,
-                teachers: prev.teachers.map(t => t.id === editingTeacherId ? { ...t, ...newTeacher as Teacher } : t)
-            }));
+            const nextSubjects = newTeacher.subjects || [];
+            setData(prev => {
+                const updatedTeachers = prev.teachers.map(t => {
+                    if (t.id !== editingTeacherId) return t;
+                    const prunedAssignments: Record<string, Record<string, any>> = {};
+                    Object.entries(t.classAssignments || {}).forEach(([subjectId, classes]) => {
+                        if (nextSubjects.includes(subjectId)) {
+                            prunedAssignments[subjectId] = classes;
+                        }
+                    });
+                    return {
+                        ...t,
+                        ...newTeacher as Teacher,
+                        name: trimmedName,
+                        subjects: nextSubjects,
+                        classAssignments: prunedAssignments
+                    };
+                });
+
+                const nextAssignmentGroupings = { ...(prev.assignmentGroupings || {}) };
+                Object.keys(nextAssignmentGroupings).forEach(key => {
+                    const [tId, , sId] = key.split('|');
+                    if (tId === editingTeacherId && !nextSubjects.includes(sId)) {
+                        delete nextAssignmentGroupings[key];
+                    }
+                });
+
+                return {
+                    ...prev,
+                    teachers: updatedTeachers,
+                    fixedLessons: (prev.fixedLessons || []).filter(fl => !(fl.teacherId === editingTeacherId && !nextSubjects.includes(fl.subjectId))),
+                    pinnedLessons: (prev.pinnedLessons || []).filter(fl => !(fl.teacherId === editingTeacherId && !nextSubjects.includes(fl.subjectId))),
+                    assignmentGroupings: nextAssignmentGroupings
+                };
+            });
             setEditingTeacherId(null);
         } else {
-            const teacher: Teacher = { id: crypto.randomUUID(), ...newTeacher as Teacher, availability: {}, classAssignments: {} };
+            const teacher: Teacher = { id: crypto.randomUUID(), ...newTeacher as Teacher, name: trimmedName, availability: {}, classAssignments: {} };
             setData(prev => ({ ...prev, teachers: [...prev.teachers, teacher] }));
         }
 
@@ -73,11 +105,29 @@ export const Step5Teachers: React.FC<Step5TeachersProps> = ({ data, setData, act
     };
 
     const handleDeleteTeacher = (id: string) => {
-        setData(prev => ({
-            ...prev,
-            teachers: prev.teachers.filter(prof => prof.id !== id),
-            fixedLessons: (prev.fixedLessons || []).filter(fl => fl.teacherId !== id)
-        }));
+        if (editingTeacherId === id) {
+            cancelEditTeacher();
+        }
+        setData(prev => {
+            const nextTeacherGroupings = { ...(prev.teacherGroupings || {}) };
+            delete nextTeacherGroupings[id];
+
+            const nextAssignmentGroupings = { ...(prev.assignmentGroupings || {}) };
+            Object.keys(nextAssignmentGroupings).forEach(key => {
+                if (key.startsWith(`${id}|`)) {
+                    delete nextAssignmentGroupings[key];
+                }
+            });
+
+            return {
+                ...prev,
+                teachers: prev.teachers.filter(prof => prof.id !== id),
+                fixedLessons: (prev.fixedLessons || []).filter(fl => fl.teacherId !== id),
+                pinnedLessons: (prev.pinnedLessons || []).filter(fl => fl.teacherId !== id),
+                teacherGroupings: nextTeacherGroupings,
+                assignmentGroupings: nextAssignmentGroupings
+            };
+        });
     };
 
     const toggleSubjectInTeacher = (subjectId: string) => {

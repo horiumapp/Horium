@@ -28,10 +28,12 @@ export const Step4Classes: React.FC<Step4ClassesProps> = ({ data, setData, activ
     const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
 
     const handleAddClass = () => {
-        if (!newClass.name) return;
+        const trimmedName = (newClass.name || '').trim();
+        if (!trimmedName) return;
         const classroom: ClassRoom = {
             id: crypto.randomUUID(),
             ...newClass as ClassRoom,
+            name: trimmedName,
             students: 0,
             lessonsPerSubject: {},
             shift: 'Manhã',
@@ -47,7 +49,12 @@ export const Step4Classes: React.FC<Step4ClassesProps> = ({ data, setData, activ
             id: crypto.randomUUID(),
             name: `${originalClass.name} (Cópia)`,
             subjects: [...originalClass.subjects],
-            lessonsPerSubject: { ...originalClass.lessonsPerSubject }
+            lessonsPerSubject: { ...originalClass.lessonsPerSubject },
+            timeConstraints: originalClass.timeConstraints ? { ...originalClass.timeConstraints } : {},
+            groupingPerSubject: originalClass.groupingPerSubject ? { ...originalClass.groupingPerSubject } : undefined,
+            specificTimeSubjects: originalClass.specificTimeSubjects
+                ? Object.fromEntries(Object.entries(originalClass.specificTimeSubjects).map(([k, v]) => [k, { ...v }]))
+                : undefined
         };
         setData(prev => ({ ...prev, classes: [...prev.classes, duplicatedClass] }));
     };
@@ -65,13 +72,20 @@ export const Step4Classes: React.FC<Step4ClassesProps> = ({ data, setData, activ
                 return { ...t, classAssignments: newAssignments };
             });
 
-            const updatedFixed = (prev.fixedLessons || []).filter(fl => fl.classId !== id);
+            const nextAssignmentGroupings = { ...(prev.assignmentGroupings || {}) };
+            Object.keys(nextAssignmentGroupings).forEach(key => {
+                if (key.includes(`|${id}|`)) {
+                    delete nextAssignmentGroupings[key];
+                }
+            });
 
             return {
                 ...prev,
                 classes: prev.classes.filter(cl => cl.id !== id),
                 teachers: updatedTeachers,
-                fixedLessons: updatedFixed
+                fixedLessons: (prev.fixedLessons || []).filter(fl => fl.classId !== id),
+                pinnedLessons: (prev.pinnedLessons || []).filter(fl => fl.classId !== id),
+                assignmentGroupings: nextAssignmentGroupings
             };
         });
     };
