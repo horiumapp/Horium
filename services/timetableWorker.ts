@@ -1116,8 +1116,18 @@ export async function runGeneratorEngine(
             for (const lesson of list) placeLesson(lesson);
         };
 
+        // A segunda aula da mesma turma, no mesmo dia, só entra colada na primeira.
+        // Se o tempo ao lado não existe, ela vai para outro dia. O intervalo longo
+        // fica só para quando não há mais nenhum horário legal.
+        const touchesSameClass = (block: Block, di: number, start: number) => {
+            const mask = teacherClassMask.get(`${block.assignment.teacherId}|${block.assignment.classId}|${di}`) || 0;
+            if (!mask) return true;
+            if (start > 0 && (mask & (1 << (start - 1)))) return true;
+            return (mask & (1 << (start + block.size))) !== 0;
+        };
+
         // Coloca o bloco no primeiro dia em que o professor já está na escola e o slot fecha janela.
-        const tryPlace = (block: Block, depth: number = 0, currentList: FixedLesson[]): FixedLesson[] | null => {
+        const tryPlace = (block: Block, depth: number = 0, currentList: FixedLesson[], allowClassGap = false): FixedLesson[] | null => {
             const days = orderedDays(block);
 
             for (const di of days) {
@@ -1128,6 +1138,7 @@ export async function runGeneratorEngine(
                 const ti = teacherIdx.get(block.assignment.teacherId);
 
                 for (const start of starts) {
+                    if (depth === 0 && !allowClassGap && !touchesSameClass(block, di, start)) continue;
                     if (fitsBlock(block, di, start)) {
                         return commitBlock(block, day, start, currentList);
                     }
@@ -1197,7 +1208,7 @@ export async function runGeneratorEngine(
         // Alocação dos blocos com divisão adaptativa caso blocos agrupados não caibam inteiros
         const tryPlaceBlockWithFallback = (b: Block, list: FixedLesson[]): FixedLesson[] | null => {
             // 1. Tenta colocar o bloco com seu tamanho original
-            const res = tryPlace(b, 0, list);
+            const res = tryPlace(b, 0, list, false);
             if (res) return res;
 
             // 2. Se for bloco maior que 1 e não couber agrupado (ex: slots ímpares no dia ou restrições de horários),
@@ -1334,6 +1345,11 @@ export async function runGeneratorEngine(
                         if (canTeacherTakeSlotInClass(lessonToPlace, day, slot, undefined, relaxSoftRules)) {
                             const di = dayIndex.get(day)!;
                             const occ = classOcc[cPos(ci, di, slot)];
+                            const mask = teacherClassMask.get(`${lessonToPlace.teacherId}|${lessonToPlace.classId}|${di}`) || 0;
+                            const separated = mask !== 0
+                                && !(slot > 0 && (mask & (1 << (slot - 1))))
+                                && !(mask & (1 << (slot + 1)));
+                            if (!relaxSoftRules && separated) continue;
                             if (!occ) {
                                 if (`${day}|${slot}` === forbidSlot) continue;
                                 const placed: FixedLesson = { ...lessonToPlace, day, slotIndex: slot };
@@ -1565,6 +1581,19 @@ export async function runGeneratorEngine(
                     // 4. Se ainda não deu, tenta troca direta entre turmas atômica
                     if (!placed) {
                         placed = tryCrossClassSwap(singleLesson);
+                    }
+
+                    // Último recurso: aceita o intervalo no mesmo dia para não perder a aula.
+                    if (!placed) {
+                        const loose = tryPlace({
+                            assignment: failedBlock.assignment,
+                            size: 1,
+                            consecutive: false,
+                        }, 0, currentFixed, true);
+                        if (loose) {
+                            currentFixed = loose;
+                            placed = true;
+                        }
                     }
 
                     if (!placed) {
@@ -1967,6 +1996,16 @@ export async function runGeneratorEngine(
                     holes.push({ day: originalDays[di], di, slot });
                 }
             }
+            holes.sort((a, b) => {
+                const penalty = (day: string, slot: number) => {
+                    const mask = teacherClassMask.get(`${lessonToPlace.teacherId}|${lessonToPlace.classId}|${dayIndex.get(day)}`) || 0;
+                    if (!mask) return 0;
+                    if (slot > 0 && (mask & (1 << (slot - 1)))) return 0;
+                    if (mask & (1 << (slot + 1))) return 0;
+                    return 1;
+                };
+                return penalty(a.day, a.slot) - penalty(b.day, b.slot);
+            });
             const placeAt = (day: string, slot: number) => {
                 const placed: FixedLesson = { ...lessonToPlace, day, slotIndex: slot };
                 currentFixed.push(placed);
@@ -2488,13 +2527,24 @@ export async function runGeneratorEngine(
                     teacherId: failedBlock.assignment.teacherId,
                     subjectId: failedBlock.assignment.subjectId
                 };
-                const placed = tryIntraClassEjectionChain(singleLesson, 8, true)
+                let placed = tryIntraClassEjectionChain(singleLesson, 8, true)
                     || tryInterClassRelocation(singleLesson)
                     || forcePlace(singleLesson)
                     || (missing.length <= 16 && (
                         tryConflictSwap(singleLesson, false)
                         || tryConflictSwap(singleLesson, true)
                     ));
+                if (!placed) {
+                    const loose = tryPlace({
+                        assignment: failedBlock.assignment,
+                        size: 1,
+                        consecutive: false,
+                    }, 0, currentFixed, true);
+                    if (loose) {
+                        currentFixed = loose;
+                        placed = true;
+                    }
+                }
                 if (!placed) {
                     const key = `${failedBlock.assignment.teacherId}|${failedBlock.assignment.classId}|${failedBlock.assignment.subjectId}`;
                     failedAssignmentWeights[key] = (failedAssignmentWeights[key] || 0) + 20;
