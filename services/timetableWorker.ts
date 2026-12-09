@@ -1126,19 +1126,44 @@ export async function runGeneratorEngine(
             return (mask & (1 << (start + block.size))) !== 0;
         };
 
+        // 0 = dia livre ou colado na turma. Acima disso é o intervalo até a aula mais próxima.
+        const classGapDistance = (teacherId: string, classId: string, di: number, slot: number, ignoreSlot = -1) => {
+            let mask = teacherClassMask.get(`${teacherId}|${classId}|${di}`) || 0;
+            if (ignoreSlot >= 0) mask &= ~(1 << ignoreSlot);
+            if (!mask) return 0;
+            if (slot > 0 && (mask & (1 << (slot - 1)))) return 0;
+            if (mask & (1 << (slot + 1))) return 0;
+            let best = slotsPerDay;
+            for (let s = 0; s < slotsPerDay; s++) {
+                if ((mask & (1 << s)) === 0) continue;
+                const dist = Math.abs(slot - s) - 1;
+                if (dist < best) best = dist;
+            }
+            return best;
+        };
+
         // Coloca o bloco no primeiro dia em que o professor já está na escola e o slot fecha janela.
+        // Com intervalo permitido, esgota antes os dias livres e os tempos colados.
         const tryPlace = (block: Block, depth: number = 0, currentList: FixedLesson[], allowClassGap = false): FixedLesson[] | null => {
             const days = orderedDays(block);
+            const gapPasses = allowClassGap ? [false, true] : [false];
 
+            for (const gapsOk of gapPasses) {
             for (const di of days) {
                 const day = originalDays[di];
-                const starts = orderedStarts(block, di);
+                let starts = orderedStarts(block, di);
+                if (gapsOk) {
+                    starts = starts.slice().sort((a, b) =>
+                        classGapDistance(block.assignment.teacherId, block.assignment.classId, di, a)
+                        - classGapDistance(block.assignment.teacherId, block.assignment.classId, di, b)
+                    );
+                }
                 let swapAttempts = 0;
                 const ci = classIdx.get(block.assignment.classId);
                 const ti = teacherIdx.get(block.assignment.teacherId);
 
                 for (const start of starts) {
-                    if (depth === 0 && !allowClassGap && !touchesSameClass(block, di, start)) continue;
+                    if (!gapsOk && !touchesSameClass(block, di, start)) continue;
                     if (fitsBlock(block, di, start)) {
                         return commitBlock(block, day, start, currentList);
                     }
@@ -1200,6 +1225,7 @@ export async function runGeneratorEngine(
                     }
                     restoreBoardFrom(currentList);
                 }
+            }
             }
 
             return null;
@@ -1336,98 +1362,107 @@ export async function runGeneratorEngine(
                 const ci = classIdx.get(classId);
                 if (ci === undefined) return false;
 
-                const queue: ChainNode[] = [];
-                const visitedSlots = new Set<string>();
+                const runPass = (allowSeparated: boolean): boolean => {
+                    const queue: ChainNode[] = [];
+                    const visitedSlots = new Set<string>();
+                    const empties: { day: string; slot: number; rank: number }[] = [];
 
-                // 1. Enfileira todos os slots válidos que o professor da aula a alocar pode assumir
-                for (const day of originalDays) {
-                    for (let slot = 0; slot < slotsPerDay; slot++) {
-                        if (canTeacherTakeSlotInClass(lessonToPlace, day, slot, undefined, relaxSoftRules)) {
+                    for (const day of originalDays) {
+                        for (let slot = 0; slot < slotsPerDay; slot++) {
+                            if (!canTeacherTakeSlotInClass(lessonToPlace, day, slot, undefined, relaxSoftRules)) continue;
                             const di = dayIndex.get(day)!;
-                            const occ = classOcc[cPos(ci, di, slot)];
+                            const dist = classGapDistance(lessonToPlace.teacherId, lessonToPlace.classId, di, slot);
+                            if (dist > 0 && !allowSeparated) continue;
                             const mask = teacherClassMask.get(`${lessonToPlace.teacherId}|${lessonToPlace.classId}|${di}`) || 0;
-                            const separated = mask !== 0
-                                && !(slot > 0 && (mask & (1 << (slot - 1))))
-                                && !(mask & (1 << (slot + 1)));
-                            if (!relaxSoftRules && separated) continue;
+                            const occ = classOcc[cPos(ci, di, slot)];
                             if (!occ) {
                                 if (`${day}|${slot}` === forbidSlot) continue;
-                                const placed: FixedLesson = { ...lessonToPlace, day, slotIndex: slot };
-                                currentFixed.push(placed);
-                                placeLesson(placed);
-                                return true;
-                            } else {
-                                if (!initialFixed.some(fl => fl.day === day && fl.slotIndex === slot && fl.classId === classId)) {
-                                    visitedSlots.add(`${day}|${slot}`);
-                                    queue.push({
-                                        lesson: lessonToPlace,
-                                        targetDay: day,
-                                        targetSlot: slot,
-                                        parent: null,
-                                        displacedLesson: occ
-                                    });
-                                }
+                                const rank = dist === 0 ? (mask ? 0 : 1) : 2 + dist;
+                                empties.push({ day, slot, rank });
+                            } else if (!initialFixed.some(fl => fl.day === day && fl.slotIndex === slot && fl.classId === classId)) {
+                                visitedSlots.add(`${day}|${slot}`);
+                                queue.push({
+                                    lesson: lessonToPlace,
+                                    targetDay: day,
+                                    targetSlot: slot,
+                                    parent: null,
+                                    displacedLesson: occ
+                                });
                             }
                         }
                     }
-                }
 
-                // 2. Busca em largura (BFS) por caminho aumentante
-                while (queue.length > 0) {
-                    const node = queue.shift()!;
+                    empties.sort((a, b) => a.rank - b.rank);
+                    if (empties.length > 0) {
+                        const hit = empties[0];
+                        const placed: FixedLesson = { ...lessonToPlace, day: hit.day, slotIndex: hit.slot };
+                        currentFixed.push(placed);
+                        placeLesson(placed);
+                        return true;
+                    }
 
-                    let depth = 1;
-                    let cur: ChainNode | null = node;
-                    while (cur.parent) { depth++; cur = cur.parent; }
-                    if (depth >= maxDepth) continue;
+                    while (queue.length > 0) {
+                        const node = queue.shift()!;
 
-                    const displaced = node.displacedLesson!;
+                        let depth = 1;
+                        let cur: ChainNode | null = node;
+                        while (cur.parent) { depth++; cur = cur.parent; }
+                        if (depth >= maxDepth) continue;
 
-                    for (const candDay of originalDays) {
-                        for (let candSlot = 0; candSlot < slotsPerDay; candSlot++) {
-                            const slotKey = `${candDay}|${candSlot}`;
-                            if (visitedSlots.has(slotKey)) continue;
+                        const displaced = node.displacedLesson!;
 
-                            if (canTeacherTakeSlotInClass(displaced, candDay, candSlot, displaced, relaxSoftRules)) {
-                                const candDi = dayIndex.get(candDay)!;
-                                const nextOcc = classOcc[cPos(ci, candDi, candSlot)];
-                                if (!nextOcc) {
-                                    displaced.day = candDay;
-                                    displaced.slotIndex = candSlot;
+                        for (const candDay of originalDays) {
+                            for (let candSlot = 0; candSlot < slotsPerDay; candSlot++) {
+                                const slotKey = `${candDay}|${candSlot}`;
+                                if (visitedSlots.has(slotKey)) continue;
 
-                                    let step: ChainNode | null = node;
-                                    while (step) {
-                                        if (step.parent) {
-                                            step.parent.displacedLesson!.day = step.targetDay;
-                                            step.parent.displacedLesson!.slotIndex = step.targetSlot;
-                                        } else {
-                                            currentFixed.push({
-                                                ...step.lesson,
-                                                day: step.targetDay,
-                                                slotIndex: step.targetSlot
+                                if (canTeacherTakeSlotInClass(displaced, candDay, candSlot, displaced, relaxSoftRules)) {
+                                    const candDi = dayIndex.get(candDay)!;
+                                    const ignoreSlot = displaced.day === candDay ? displaced.slotIndex : -1;
+                                    if (!allowSeparated && classGapDistance(displaced.teacherId, displaced.classId, candDi, candSlot, ignoreSlot) > 0) continue;
+                                    const nextOcc = classOcc[cPos(ci, candDi, candSlot)];
+                                    if (!nextOcc) {
+                                        displaced.day = candDay;
+                                        displaced.slotIndex = candSlot;
+
+                                        let step: ChainNode | null = node;
+                                        while (step) {
+                                            if (step.parent) {
+                                                step.parent.displacedLesson!.day = step.targetDay;
+                                                step.parent.displacedLesson!.slotIndex = step.targetSlot;
+                                            } else {
+                                                currentFixed.push({
+                                                    ...step.lesson,
+                                                    day: step.targetDay,
+                                                    slotIndex: step.targetSlot
+                                                });
+                                            }
+                                            step = step.parent;
+                                        }
+                                        rebuildBoard();
+                                        return true;
+                                    } else {
+                                        if (!initialFixed.some(fl => fl.day === candDay && fl.slotIndex === candSlot && fl.classId === classId)) {
+                                            visitedSlots.add(slotKey);
+                                            queue.push({
+                                                lesson: displaced,
+                                                targetDay: candDay,
+                                                targetSlot: candSlot,
+                                                parent: node,
+                                                displacedLesson: nextOcc
                                             });
                                         }
-                                        step = step.parent;
-                                    }
-                                    rebuildBoard();
-                                    return true;
-                                } else {
-                                    if (!initialFixed.some(fl => fl.day === candDay && fl.slotIndex === candSlot && fl.classId === classId)) {
-                                        visitedSlots.add(slotKey);
-                                        queue.push({
-                                            lesson: displaced,
-                                            targetDay: candDay,
-                                            targetSlot: candSlot,
-                                            parent: node,
-                                            displacedLesson: nextOcc
-                                        });
                                     }
                                 }
                             }
                         }
                     }
-                }
 
+                    return false;
+                };
+
+                if (runPass(false)) return true;
+                if (relaxSoftRules) return runPass(true);
                 return false;
             };
 
@@ -1998,11 +2033,12 @@ export async function runGeneratorEngine(
             }
             holes.sort((a, b) => {
                 const penalty = (day: string, slot: number) => {
-                    const mask = teacherClassMask.get(`${lessonToPlace.teacherId}|${lessonToPlace.classId}|${dayIndex.get(day)}`) || 0;
-                    if (!mask) return 0;
-                    if (slot > 0 && (mask & (1 << (slot - 1)))) return 0;
-                    if (mask & (1 << (slot + 1))) return 0;
-                    return 1;
+                    const di = dayIndex.get(day)!;
+                    const mask = teacherClassMask.get(`${lessonToPlace.teacherId}|${lessonToPlace.classId}|${di}`) || 0;
+                    const dist = classGapDistance(lessonToPlace.teacherId, lessonToPlace.classId, di, slot);
+                    if (dist === 0 && mask) return 0;
+                    if (dist === 0) return 1;
+                    return 2 + dist;
                 };
                 return penalty(a.day, a.slot) - penalty(b.day, b.slot);
             });
