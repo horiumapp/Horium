@@ -4,6 +4,7 @@ import { saveAs } from 'file-saver';
 import { supabase } from '../../services/supabaseClient';
 import { createDanfePdf, getDanfeMarkup } from './danfeDocument';
 import { toPublicError } from '../../utils/publicError';
+import { formatBusinessDate } from '../../utils/businessDate';
 import './LicenseWorkspace.css';
 
 interface LicenseSelectionProps {
@@ -107,11 +108,7 @@ export const LicenseSelection: React.FC<LicenseSelectionProps> = ({
         return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
     };
 
-    const formatDate = (dateString: string | null) => {
-        if (!dateString) return '-';
-        const date = new Date(dateString);
-        return new Intl.DateTimeFormat('pt-BR').format(date);
-    };
+    const formatDate = (dateString: string | null) => formatBusinessDate(dateString, '-');
 
     return (
         <div className="license-workspace min-h-full flex-1">
@@ -166,17 +163,23 @@ export const LicenseSelection: React.FC<LicenseSelectionProps> = ({
                                     </td>
                                     <td className="px-4 py-4 border border-[#dbe0e6] dark:border-gray-700 text-center text-gray-600 dark:text-gray-400">{license.payment_method}</td>
                                     <td className="border border-[#dbe0e6] px-4 py-4 text-center dark:border-gray-700">
-                                        <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${license.payment_status === 'Aprovado'
-                                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/25 dark:text-emerald-300'
-                                            : license.payment_status === 'Aguardando'
-                                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-900/25 dark:text-amber-300'
-                                                : 'bg-rose-50 text-rose-700 dark:bg-rose-900/25 dark:text-rose-300'
-                                            }`}>
-                                            <span className="material-symbols-outlined text-base">
-                                                {license.payment_status === 'Aprovado' ? 'check_circle' : license.payment_status === 'Aguardando' ? 'schedule' : 'cancel'}
-                                            </span>
-                                            {license.payment_status}
-                                        </span>
+                                        {(() => {
+                                            const isPending = license.payment_status === 'Aguardando' || license.payment_status === 'under_review';
+                                            const statusText = isPending ? 'Aguardando' : license.payment_status;
+                                            return (
+                                                <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${license.payment_status === 'Aprovado'
+                                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/25 dark:text-emerald-300'
+                                                    : isPending
+                                                        ? 'bg-amber-50 text-amber-700 dark:bg-amber-900/25 dark:text-amber-300'
+                                                        : 'bg-rose-50 text-rose-700 dark:bg-rose-900/25 dark:text-rose-300'
+                                                    }`}>
+                                                    <span className="material-symbols-outlined text-base">
+                                                        {license.payment_status === 'Aprovado' ? 'check_circle' : isPending ? 'schedule' : 'cancel'}
+                                                    </span>
+                                                    {statusText}
+                                                </span>
+                                            );
+                                        })()}
                                     </td>
                                     <td className="px-4 py-4 border border-[#dbe0e6] dark:border-gray-700 text-center font-medium">{formatDate(license.valid_until)}</td>
                                     <td className="px-4 py-4 border border-[#dbe0e6] dark:border-gray-700 text-center">

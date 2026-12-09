@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addBusinessMonths,
   businessToday,
+  formatBusinessDate,
   inferPlanDurationMonths,
   isBusinessDateExpired,
 } from '../businessDate';
@@ -28,5 +29,11 @@ describe('businessDate (America/Sao_Paulo)', () => {
     expect(isBusinessDateExpired('2026-11-20', '2026-11-21')).toBe(true);
     expect(isBusinessDateExpired('2026-11-21', '2026-11-21')).toBe(false);
     expect(isBusinessDateExpired(null, '2026-11-21')).toBe(false);
+  });
+
+  it('formatBusinessDate formata data civil sem deslocamento e trata inválidas', () => {
+    expect(formatBusinessDate('2026-11-21')).toBe('21/11/2026');
+    expect(formatBusinessDate(null)).toBe('-');
+    expect(formatBusinessDate('data-invalida', '—')).toBe('—');
   });
 });

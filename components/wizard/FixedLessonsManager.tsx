@@ -45,9 +45,11 @@ export const FixedLessonsManager: React.FC<FixedLessonsManagerProps> = ({ isOpen
         [data.weekConfig?.activeDays]
     );
 
+    const pinnedList = data.pinnedLessons || [];
+
     const getAllocatedCount = (subId: string) => {
         if (!selectedClassId) return 0;
-        return (data.fixedLessons || []).filter(fl => fl.classId === selectedClassId && fl.subjectId === subId).length;
+        return pinnedList.filter(fl => fl.classId === selectedClassId && fl.subjectId === subId).length;
     };
 
     const handleSelectSubject = (subId: string) => {
@@ -62,15 +64,19 @@ export const FixedLessonsManager: React.FC<FixedLessonsManagerProps> = ({ isOpen
     const handleAllocate = (day: string, slotIndex: number) => {
         if (!selectedClassId || !selectedSubjectId || !selectedTeacherId) return;
 
-        const alreadyAtSlot = (data.fixedLessons || []).find(fl => fl.classId === selectedClassId && fl.day === day && fl.slotIndex === slotIndex);
+        const maxLessons = selectedClass?.lessonsPerSubject?.[selectedSubjectId] || 0;
+        if (maxLessons > 0 && getAllocatedCount(selectedSubjectId) >= maxLessons) return;
+
+        const alreadyAtSlot = pinnedList.find(fl => fl.classId === selectedClassId && fl.day === day && fl.slotIndex === slotIndex);
         if (alreadyAtSlot) return;
 
         const teacher = data.teachers.find(t => t.id === selectedTeacherId);
         const dayIdx = activeDaysList.indexOf(day);
+        if (selectedClass?.timeConstraints?.[`${dayIdx}-${slotIndex}`] === 'ND') return;
         const status = teacher?.availability?.[`${dayIdx}-${slotIndex}`];
         if (status === 'ND') return;
 
-        const teacherBusy = (data.fixedLessons || []).find(fl => fl.teacherId === selectedTeacherId && fl.day === day && fl.slotIndex === slotIndex);
+        const teacherBusy = pinnedList.find(fl => fl.teacherId === selectedTeacherId && fl.day === day && fl.slotIndex === slotIndex);
         if (teacherBusy) return;
 
         const newFixed: FixedLesson = {
@@ -82,22 +88,26 @@ export const FixedLessonsManager: React.FC<FixedLessonsManagerProps> = ({ isOpen
             isManual: true
         };
 
-        setData(prev => ({
-            ...prev,
-            fixedLessons: [...(prev.fixedLessons || []), newFixed],
-            pinnedLessons: [...(prev.pinnedLessons || []), newFixed]
-        }));
+        setData(prev => {
+            const nextPinned = [...(prev.pinnedLessons || []), newFixed];
+            const prevFixed = (prev.fixedLessons || []).filter(fl => !(fl.classId === selectedClassId && fl.day === day && fl.slotIndex === slotIndex));
+            return {
+                ...prev,
+                fixedLessons: [...prevFixed, newFixed],
+                pinnedLessons: nextPinned
+            };
+        });
     };
 
     const handleDeallocate = (day: string, slotIndex: number) => {
         setData(prev => ({
             ...prev,
-            fixedLessons: (prev.fixedLessons || []).filter(fl => !(fl.classId === selectedClassId && fl.day === day && fl.slotIndex === slotIndex)),
+            fixedLessons: (prev.fixedLessons || []).filter(fl => !(fl.isManual && fl.classId === selectedClassId && fl.day === day && fl.slotIndex === slotIndex)),
             pinnedLessons: (prev.pinnedLessons || []).filter(fl => !(fl.classId === selectedClassId && fl.day === day && fl.slotIndex === slotIndex))
         }));
     };
 
-    const slots = data.schedule[0]?.slots || [];
+    const slots = (data.schedule[0]?.slots || []).filter(s => s.type === 'AULA');
     const textOn = (hex?: string) => {
         const color = (hex || '#1259bd').replace('#', '');
         if (color.length < 6) return '#ffffff';
@@ -107,13 +117,17 @@ export const FixedLessonsManager: React.FC<FixedLessonsManagerProps> = ({ isOpen
         return (r * 299 + g * 587 + b * 114) / 1000 > 160 ? '#1f2937' : '#ffffff';
     };
     const fieldClass = 'h-10 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm font-medium text-gray-800 outline-none focus:border-primary focus:ring-4 focus:ring-primary/10 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100';
-    const placedHere = (data.fixedLessons || []).filter(fl => fl.classId === selectedClassId).length;
+    const placedHere = pinnedList.filter(fl => fl.classId === selectedClassId).length;
     const selectedTeacher = data.teachers.find(t => t.id === selectedTeacherId);
     const requiredTeachers = selectedSubjectId
         ? data.teachers.filter(t => t.subjects.includes(selectedSubjectId) && t.classAssignments?.[selectedSubjectId]?.[selectedClassId!] === 'OBRIGATORIAMENTE')
         : [];
     const optionalTeachers = selectedSubjectId
-        ? data.teachers.filter(t => t.subjects.includes(selectedSubjectId) && t.classAssignments?.[selectedSubjectId]?.[selectedClassId!] === 'PODERÁ')
+        ? data.teachers.filter(t => {
+            if (!t.subjects.includes(selectedSubjectId)) return false;
+            const status = t.classAssignments?.[selectedSubjectId]?.[selectedClassId!];
+            return status !== 'OBRIGATORIAMENTE' && status !== 'NÃO';
+        })
         : [];
 
     const visibleClasses = [...data.classes]
@@ -192,7 +206,11 @@ export const FixedLessonsManager: React.FC<FixedLessonsManagerProps> = ({ isOpen
                                     <button
                                         key={cls.id}
                                         type="button"
-                                        onClick={() => setSelectedClassId(cls.id)}
+                                        onClick={() => {
+                                            setSelectedClassId(cls.id);
+                                            setSelectedSubjectId(null);
+                                            setSelectedTeacherId(null);
+                                        }}
                                         className={`mb-1 w-full rounded-lg px-3 py-2 text-left text-sm font-bold ${selectedClassId === cls.id ? 'bg-primary text-white' : 'text-gray-700 hover:bg-primary/5 dark:text-gray-200'}`}
                                     >
                                         {cls.name}
@@ -280,7 +298,7 @@ export const FixedLessonsManager: React.FC<FixedLessonsManagerProps> = ({ isOpen
                                             {formatTime(slot.start)}
                                         </div>
                                         {activeDaysList.map((day) => {
-                                            const fixed = data.fixedLessons?.find(fl => fl.classId === selectedClassId && fl.day === day && fl.slotIndex === lessonSlot);
+                                            const fixed = pinnedList.find(fl => fl.classId === selectedClassId && fl.day === day && fl.slotIndex === lessonSlot);
                                             const sub = fixed ? data.subjects.find(s => s.id === fixed.subjectId) : null;
                                             const teacher = fixed ? data.teachers.find(t => t.id === fixed.teacherId) : null;
 
@@ -317,16 +335,19 @@ export const FixedLessonsManager: React.FC<FixedLessonsManagerProps> = ({ isOpen
                                     </button>
                                 </div>
                                 <div className="p-2">
-                                    <div className="grid grid-cols-[42px_repeat(5,1fr)] overflow-hidden rounded-lg border border-gray-200 text-[9px] dark:border-gray-700">
+                                    <div
+                                        className="grid overflow-hidden rounded-lg border border-gray-200 text-[9px] dark:border-gray-700"
+                                        style={{ gridTemplateColumns: `42px repeat(${activeDaysList.length}, 1fr)` }}
+                                    >
                                         <div className="bg-gray-50 dark:bg-gray-800" />
-                                        {DAYS_OF_WEEK.map(d => <div key={d} className="bg-gray-50 py-1 text-center font-bold text-gray-400 dark:bg-gray-800">{d.substring(0, 3)}</div>)}
+                                        {activeDaysList.map(d => <div key={d} className="bg-gray-50 py-1 text-center font-bold text-gray-400 dark:bg-gray-800">{d.substring(0, 3)}</div>)}
                                         {slots.map((s, sIdx) => (
                                             <React.Fragment key={s.id}>
                                                 <div className="border-t border-gray-100 py-0.5 text-center font-bold text-gray-500 dark:border-gray-800">{s.start}</div>
-                                                {DAYS_OF_WEEK.map((d, dIdx) => {
+                                                {activeDaysList.map((d, dIdx) => {
                                                     const teacher = data.teachers.find(t => t.id === selectedTeacherId);
                                                     const status = teacher?.availability?.[`${dIdx}-${sIdx}`];
-                                                    const fixedElsewhere = data.fixedLessons?.find(fl => fl.teacherId === selectedTeacherId && fl.day === d && fl.slotIndex === sIdx && fl.classId !== selectedClassId);
+                                                    const fixedElsewhere = pinnedList.find(fl => fl.teacherId === selectedTeacherId && fl.day === d && fl.slotIndex === sIdx && fl.classId !== selectedClassId);
                                                     let color = 'bg-sky-100 text-sky-800';
                                                     let text = 'D';
                                                     if (status === 'ND') { color = 'bg-red-500 text-white'; text = 'ND'; }

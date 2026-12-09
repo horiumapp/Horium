@@ -43,3 +43,13 @@ export function isBusinessDateExpired(validUntil: string | null | undefined, tod
   if (!validUntil) return false;
   return validUntil < today;
 }
+
+/** Formata data civil (YYYY-MM-DD) ou ISO em pt-BR sem deslocamento de fuso horário. */
+export function formatBusinessDate(dateString?: string | null, fallback = '-'): string {
+  if (!dateString) return fallback;
+  const trimmed = dateString.trim();
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T12:00:00` : trimmed;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return fallback;
+  return new Intl.DateTimeFormat('pt-BR').format(date);
+}

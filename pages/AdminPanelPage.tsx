@@ -5,7 +5,7 @@ import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { toPublicError } from '../utils/publicError';
 import { isSupabaseStorageHost } from '../utils/safeMedia';
-import { addBusinessMonths, businessToday, inferPlanDurationMonths } from '../utils/businessDate';
+import { addBusinessMonths, businessToday, formatBusinessDate, inferPlanDurationMonths } from '../utils/businessDate';
 import { AdminAudit } from '../components/licenses/AdminAudit';
 import { AdminFilters, matchesSearch } from '../components/licenses/AdminFilters';
 import '../components/licenses/LicenseWorkspace.css';
@@ -73,6 +73,10 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
 
     const handleApproveSubmit = async () => {
         if (!selectedLicense) return;
+        if (!validUntilInput || validUntilInput < businessToday()) {
+            alert('Informe uma data de validade válida (hoje ou futura).');
+            return;
+        }
 
         try {
             setIsApproving(true);
@@ -90,6 +94,23 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
             alert(toPublicError(err, 'Não foi possível aprovar a licença.'));
         } finally {
             setIsApproving(false);
+        }
+    };
+
+    const handleRejectLicense = async (id: string, email: string) => {
+        if (!window.confirm(`Rejeitar a solicitação de licença de ${email}? O usuário será notificado e poderá enviar um novo comprovante.`)) {
+            return;
+        }
+
+        try {
+            await adminLicenseService.rejectLicense(id);
+            setLicenses(prev => prev.map(lic =>
+                lic.id === id
+                    ? { ...lic, payment_status: 'Rejeitado', valid_until: '' }
+                    : lic
+            ));
+        } catch (err: any) {
+            alert(toPublicError(err, 'Não foi possível rejeitar a licença.'));
         }
     };
 
@@ -122,10 +143,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
         return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
     };
 
-    const formatDate = (dateString: string | null | undefined) => {
-        if (!dateString) return '-';
-        return new Intl.DateTimeFormat('pt-BR').format(new Date(dateString));
-    };
+    const formatDate = (dateString: string | null | undefined) => formatBusinessDate(dateString, '-');
 
     const handleOpenReceipt = async (urlOrPath: string) => {
         if (!urlOrPath) return;
@@ -339,18 +357,27 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                                     <td className="px-5 py-4 text-right">
                                                         <div className="flex justify-end items-center gap-2">
                                                             {isPending ? (
-                                                                <Button
-                                                                    onClick={() => {
-                                                                        setSelectedLicense(lic);
-                                                                        const months = inferPlanDurationMonths(Number(lic.value_paid) || 0, Number(lic.classes_amount) || 1);
-                                                                        setValidUntilInput(addBusinessMonths(businessToday(), months));
-                                                                    }}
-                                                                    className="bg-green-600 hover:bg-green-700 text-white shadow-md rounded-xl text-sm"
-                                                                >
-                                                                    Aprovar
-                                                                </Button>
+                                                                <>
+                                                                    <Button
+                                                                        onClick={() => {
+                                                                            setSelectedLicense(lic);
+                                                                            const months = inferPlanDurationMonths(Number(lic.value_paid) || 0, Number(lic.classes_amount) || 1);
+                                                                            setValidUntilInput(addBusinessMonths(businessToday(), months));
+                                                                        }}
+                                                                        className="bg-green-600 hover:bg-green-700 text-white shadow-md rounded-xl text-sm"
+                                                                    >
+                                                                        Aprovar
+                                                                    </Button>
+                                                                    <Button
+                                                                        variant="danger"
+                                                                        onClick={() => handleRejectLicense(lic.id, lic.user_email)}
+                                                                        className="rounded-xl text-sm"
+                                                                    >
+                                                                        Rejeitar
+                                                                    </Button>
+                                                                </>
                                                             ) : (
-                                                                <span className="text-sm text-gray-500">{lic.payment_status === 'Aprovado' ? 'Já aprovado' : '—'}</span>
+                                                                <span className="text-sm text-gray-500">{lic.payment_status === 'Aprovado' ? 'Já aprovado' : lic.payment_status === 'Rejeitado' ? 'Rejeitado' : '—'}</span>
                                                             )}
                                                             <button
                                                                 onClick={() => handleDeleteLicense(lic.id, lic.user_email)}
@@ -373,7 +400,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                             <div className="p-8 bg-red-50 text-red-600 flex flex-col items-center gap-4 border border-red-200 text-center">
                                 <span className="material-symbols-outlined text-5xl">warning</span>
                                 <span className="font-bold text-lg">{error}</span>
-                                <Button onClick={fetchLicenses} variant="outline" className="border-red-300 text-red-700 mt-4">Tentar novamente</Button>
+                                <Button onClick={fetchLicenses} variant="secondary" className="border-red-300 text-red-700 mt-4">Tentar novamente</Button>
                             </div>
                         )}
                     </section>
