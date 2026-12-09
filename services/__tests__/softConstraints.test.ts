@@ -246,7 +246,7 @@ describe('Soft constraints (qualidade sem quebrar hard)', () => {
       .map(lesson => lesson.slotIndex)
       .sort((a, b) => a - b);
     expect(slots).toHaveLength(2);
-    expect(slots[1] - slots[0]).toBeLessThanOrEqual(2);
+    expect(slots[1] - slots[0]).toBe(1);
     assertNoDoubleBooking(result.fixedLessons);
   });
 
@@ -318,7 +318,7 @@ describe('Soft constraints (qualidade sem quebrar hard)', () => {
         .map(lesson => lesson.slotIndex)
         .sort((a, b) => a - b);
       expect(placed).toHaveLength(2);
-      expect(placed[1] - placed[0]).toBeLessThanOrEqual(2);
+      expect(placed[1] - placed[0]).toBe(1);
     }
     assertNoDoubleBooking(result.fixedLessons);
   });
@@ -407,7 +407,7 @@ describe('Soft constraints (qualidade sem quebrar hard)', () => {
         .sort((left, right) => left - right);
       expect(placed).toHaveLength(2);
       expect(placed).not.toContain(3);
-      expect(placed[1] - placed[0]).toBeLessThanOrEqual(2);
+      expect(placed[1] - placed[0]).toBe(1);
     }
     assertNoDoubleBooking(result.fixedLessons);
     }

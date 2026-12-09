@@ -2672,7 +2672,7 @@ export async function runGeneratorEngine(
                     for (let index = 1; index < lessons.length; index++) {
                         const earlier = lessons[index - 1];
                         const later = lessons[index];
-                        if (later.slotIndex - earlier.slotIndex - 1 < 2) continue;
+                        if (later.slotIndex - earlier.slotIndex <= 1) continue;
                         const before = sameClassSpread();
                         if (tryPull(later, earlier, before) || tryPull(earlier, later, before)) {
                             improved = true;
