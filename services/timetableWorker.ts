@@ -479,7 +479,7 @@ export async function runGeneratorEngine(
         return score;
     };
 
-    const runAttempt = (): { fixedLessons: FixedLesson[]; failures: SchedulingFailure[]; score: number } => {
+    const runAttempt = (seed?: FixedLesson[]): { fixedLessons: FixedLesson[]; failures: SchedulingFailure[]; score: number } => {
         // Distingue aulas manualmente fixadas pelo usuário do resultado de uma execução anterior
         const totalRequestedLessons = data.classes.reduce(
             (sum, c) => sum + Object.values(c.lessonsPerSubject || {}).reduce((a, b) => a + b, 0),
@@ -503,7 +503,9 @@ export async function runGeneratorEngine(
             data.teachers.some(t => t.id === fl.teacherId) &&
             data.subjects.some(s => s.id === fl.subjectId)
         );
-        let currentFixed: FixedLesson[] = [...initialFixed];
+        let currentFixed: FixedLesson[] = seed
+            ? seed.map(lesson => ({ ...lesson }))
+            : [...initialFixed];
         const failures: SchedulingFailure[] = [];
         const assignments: Assignment[] = [];
 
@@ -601,6 +603,7 @@ export async function runGeneratorEngine(
 
         // Professores sem folga (Informática e Jurídico: 2 dias, 5+5 primeiros tempos)
         // entram antes do restante, senão a grade fecha os únicos horários deles.
+        if (!seed) {
         const openSlotsByTeacher = new Map<string, { di: number; slot: number }[]>();
         const teacherLoad = new Map<string, number>();
         for (const asg of assignments) {
@@ -740,6 +743,7 @@ export async function runGeneratorEngine(
                 takenClassSlots.add(classSlotKey(unit.classId, spot.di, spot.slot));
                 takenTeacherSlots.add(`${unit.teacherId}|${spot.di}|${spot.slot}`);
             }
+        }
         }
 
         // 2. Calcular Flexibilidade
@@ -895,7 +899,8 @@ export async function runGeneratorEngine(
             subjectId: string,
             day: string,
             slot: number,
-            ignore: FixedLesson[]
+            ignore: FixedLesson[],
+            relaxCrossSubject = false
         ): boolean => {
             const rule = getEffectiveGroupingRule(teacherId, classId, subjectId);
             const tc = tcLimits.get(`${teacherId}|${classId}|${subjectId}`);
@@ -910,11 +915,9 @@ export async function runGeneratorEngine(
             const teacherStreak = getMaxConsecutiveStreak(teacherSlots);
             if (subjectSlots.length > rule.maxDaily || subjectStreak > rule.maxConsecutive) return false;
             if (!rule.allowConsecutive && subjectStreak > 1) return false;
-            const wide = teacherClassWide.get(`${teacherId}|${classId}`);
-            if (wide) {
-                if (teacherSlots.length > wide.maxDaily || teacherStreak > wide.maxStreak) return false;
-            } else if (tc) {
-                if (teacherSlots.length > tc.maxDaily || teacherStreak > tc.maxStreak) return false;
+            const limit = relaxCrossSubject ? teacherClassWide.get(`${teacherId}|${classId}`) : tc;
+            if (limit) {
+                if (teacherSlots.length > limit.maxDaily || teacherStreak > limit.maxStreak) return false;
             } else if (teacherStreak > rule.maxConsecutive) {
                 return false;
             }
@@ -973,6 +976,11 @@ export async function runGeneratorEngine(
 
         for (const lesson of currentFixed) placeLesson(lesson);
         const pinnedSlots = new Set(initialFixed.map(lesson => `${lesson.classId}|${lesson.day}|${lesson.slotIndex}`));
+        if (seed) {
+            for (const lesson of currentFixed) {
+                if (lesson.isManual) pinnedSlots.add(`${lesson.classId}|${lesson.day}|${lesson.slotIndex}`);
+            }
+        }
 
         const fitsBlock = (block: Block, di: number, start: number): boolean => {
             const { teacherId, classId, subjectId, rule } = block.assignment;
@@ -998,10 +1006,10 @@ export async function runGeneratorEngine(
             const streak = maxStreakFromMask(sMask, slotsPerDay);
             if (streak > rule.maxConsecutive) return false;
             if (!rule.allowConsecutive && streak > 1) return false;
-            const wide = teacherClassWide.get(`${teacherId}|${classId}`);
-            if (wide) {
-                if (popcount(tcMask) > wide.maxDaily) return false;
-                if (maxStreakFromMask(tcMask, slotsPerDay) > wide.maxStreak) return false;
+            const tcLim = tcLimits.get(`${teacherId}|${classId}|${subjectId}`);
+            if (tcLim) {
+                if (popcount(tcMask) > tcLim.maxDaily) return false;
+                if (maxStreakFromMask(tcMask, slotsPerDay) > tcLim.maxStreak) return false;
             }
             return true;
         };
@@ -1231,6 +1239,7 @@ export async function runGeneratorEngine(
             return null;
         };
 
+        if (!seed) {
         const rankedBlocks = blocks.map(block => ({
             block,
             weight: failedAssignmentWeights[`${block.assignment.teacherId}|${block.assignment.classId}|${block.assignment.subjectId}`] || 0,
@@ -2534,10 +2543,13 @@ export async function runGeneratorEngine(
         } else {
             failures.length = 0;
         }
+        }
+
+        if (seed) failures.length = 0;
 
         // Junta as aulas do mesmo professor na mesma turma no mesmo dia.
         // Não pode dar a primeira no 2º tempo e voltar só no 6º se existir um horário mais perto.
-        if (softOpts.minimizeMovement !== false) {
+        if (seed && softOpts.minimizeMovement !== false) {
             const sameClassSpread = () => {
                 let cost = 0;
                 const groups = new Map<string, FixedLesson[]>();
@@ -2600,7 +2612,8 @@ export async function runGeneratorEngine(
                     move.lesson.subjectId,
                     move.lesson.day,
                     move.lesson.slotIndex,
-                    [move.lesson]
+                    [move.lesson],
+                    true
                 ));
                 if (sane && grouped && sameClassSpread() < before) return true;
                 for (const move of moves) removeLesson(move.lesson);
@@ -2772,6 +2785,12 @@ export async function runGeneratorEngine(
         if (bestResult.failures.length === 0 && (iter >= 40 || (Date.now() - startTime) > 8000)) {
             break;
         }
+    }
+
+    if (bestResult.fixedLessons.length > 0) {
+        const keptFailures = bestResult.failures;
+        const polished = runAttempt(bestResult.fixedLessons);
+        bestResult = { ...polished, failures: keptFailures };
     }
 
     throwIfGeneratorAborted(signal);
