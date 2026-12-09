@@ -3,7 +3,8 @@ import type { GroupingRule } from './timetableWorker';
 import { throwIfGeneratorAborted } from './generatorAbort';
 
 type RuleFor = (teacher: string, classroom: string, subject: string) => GroupingRule;
-const pairKey = (l: FixedLesson) => `${l.teacherId}|${l.classId}`;
+type Demand = Pick<FixedLesson, 'teacherId' | 'classId' | 'subjectId'>;
+const pairKey = (l: Demand) => `${l.teacherId}|${l.classId}`;
 const slotKey = (l: FixedLesson) => `${l.classId}|${l.day}|${l.slotIndex}`;
 
 export function classReturns(lessons: readonly FixedLesson[]) {
@@ -138,13 +139,13 @@ interface Unit {
     shape?: number[];
     joined: boolean;
 }
-interface Cell { room: Room; day: number; slot: number; bit: number; hint?: Unit; pin?: Unit; value?: Unit; domain: Unit[] }
+interface Cell { room: Room; day: number; slot: number; bit: number; value?: Unit; domain: Unit[] }
 
 /** Reschedule whole weeks of one or more classes in a private board. A class-period
  * is a variable, with exact weekly quotas for (teacher, class, subject). Reserving
  * the span of a teacher's lessons prevents A–B–A, including across subjects.
  * Outside classes, manual pins and unavailable periods are boundary conditions. */
-function solveRooms(ctx: Context, board: FixedLesson[], ids: string[], target: string | undefined, strictShape: boolean, until: number): FixedLesson[] | null {
+function solveRooms(ctx: Context, board: FixedLesson[], ids: string[], target: string | undefined, strictShape: boolean, until: number, missing: Demand[]): FixedLesson[] | null {
     const { data, days, width, ruleFor } = ctx;
     const zeros = () => days.map(() => 0);
     const rooms = new Map<string, Room>(ids.map(id => [id, { id, busy: zeros(), claimed: zeros(), units: [] }]));
@@ -160,15 +161,7 @@ function solveRooms(ctx: Context, board: FixedLesson[], ids: string[], target: s
     const incumbent = new Map<string, FixedLesson>(), others: FixedLesson[] = [];
     const originals = new Map<Unit, number[]>();
     const outsideRoom = new Map<string, number[]>();
-    for (const l of board) {
-        const room = rooms.get(l.classId), t = times.get(l.teacherId), d = days.indexOf(l.day), bit = 1 << l.slotIndex;
-        if (!t || d < 0 || l.slotIndex < 0 || l.slotIndex >= width) return null;
-        if (!room) {
-            others.push(l);
-            t.busy[d] |= bit;
-            continue;
-        }
-        incumbent.set(slotKey(l), l);
+    const addUnit = (l: FixedLesson, room: Room, t: TeacherWeek) => {
         const key = pairKey(l), a = `${key}|${l.subjectId}`;
         let pair = pairs.get(key);
         if (!pair) {
@@ -187,7 +180,23 @@ function solveRooms(ctx: Context, board: FixedLesson[], ids: string[], target: s
         }
         unit.remaining++;
         pair.remaining++;
-        originals.get(unit)![d] |= bit;
+        return unit;
+    };
+    for (const l of board) {
+        const room = rooms.get(l.classId), t = times.get(l.teacherId), d = days.indexOf(l.day), bit = 1 << l.slotIndex;
+        if (!t || d < 0 || l.slotIndex < 0 || l.slotIndex >= width) return null;
+        if (!room) {
+            others.push(l);
+            t.busy[d] |= bit;
+            continue;
+        }
+        incumbent.set(slotKey(l), l);
+        originals.get(addUnit(l, room, t))![d] |= bit;
+    }
+    for (const demand of missing) {
+        const t = times.get(demand.teacherId), room = rooms.get(demand.classId);
+        if (!t || !room) return null;
+        addUnit({ ...demand, day: '', slotIndex: -1 }, room, t);
     }
     if (target) for (const { lesson, gap } of classReturns(board)) {
         const key = pairKey(lesson), pair = pairs.get(key);
@@ -244,7 +253,7 @@ function solveRooms(ctx: Context, board: FixedLesson[], ids: string[], target: s
             const domain = (pin ? [pin] : room.units).filter(u => !u.pair || !((u.pair.teacher.busy[d] | u.pair.teacher.nd[d]) & bit));
             if (!domain.length) return null;
             if (hint && domain.includes(hint)) domain.sort((a, b) => Number(b === hint) - Number(a === hint));
-            cells.push({ room, day: d, slot: s, bit, hint, pin, domain });
+            cells.push({ room, day: d, slot: s, bit, domain });
         }
     }
 
@@ -331,19 +340,21 @@ function solveRooms(ctx: Context, board: FixedLesson[], ids: string[], target: s
 }
 
 export async function repairClassReturns(data: SetupData, initial: FixedLesson[], days: string[], width: number,
-    ruleFor: RuleFor, pins: readonly FixedLesson[], budgetMs: number, options?: { signal?: AbortSignal; yieldEvery?: number }) {
+    ruleFor: RuleFor, pins: readonly FixedLesson[], budgetMs: number,
+    options?: { signal?: AbortSignal; yieldEvery?: number; missing?: Demand[] }) {
     let board = initial;
+    let missing = options?.missing ?? [];
     const until = Date.now() + budgetMs;
     const ctx: Context = { data, days, width, ruleFor, pins: new Set(pins.map(slotKey)) };
     // The generator represents a day with a 31-bit occupancy mask.
     if (width > 31 || !days.length || data.groupingOptions?.minimizeMovement === false) return board;
     const initialReturns = classReturns(board).sort((a, b) => b.gap - a.gap);
-    const trouble = [...new Set([...initialReturns.map(r => pairKey(r.lesson)), ...[...dailyGroupingIssues(board, ruleFor).values()].map(pairKey)])];
+    const trouble = [...new Set([...missing.map(pairKey), ...initialReturns.map(r => pairKey(r.lesson)), ...[...dailyGroupingIssues(board, ruleFor).values()].map(pairKey)])];
     if (!trouble.length) return board;
     const teachersIn = new Map(data.classes.map(c => [c.id, new Set(initial.filter(l => l.classId === c.id).map(l => l.teacherId))]));
-    for (const size of [1, 2, 3]) for (const key of trouble) {
+    for (const size of [1, 2, 3, 4]) for (const key of trouble) {
         const open = classReturns(board), issues = dailyGroupingIssues(board, ruleFor);
-        const hit = open.find(r => pairKey(r.lesson) === key)?.lesson ?? [...issues.values()].find(l => pairKey(l) === key);
+        const hit = missing.find(l => pairKey(l) === key) ?? open.find(r => pairKey(r.lesson) === key)?.lesson ?? [...issues.values()].find(l => pairKey(l) === key);
         if (!hit) continue;
         if (Date.now() >= until) return board;
         const { classId: id, teacherId } = hit;
@@ -351,23 +362,29 @@ export async function repairClassReturns(data: SetupData, initial: FixedLesson[]
         const neighbors = [...teachersIn].filter(([other]) => other !== id).map(([other, ts]) => ({
             id: other, affinity: Number(ts.has(teacherId)) * 10 + [...mine].filter(t => ts.has(t)).length,
         })).sort((a, b) => b.affinity - a.affinity);
+        if (size > teachersIn.size) continue;
         const sets = size === 1 ? [[id]] : size === 2 ? neighbors.map(n => [id, n.id])
-            : neighbors.slice(0, 5).flatMap((a, i) => neighbors.slice(i + 1, 7).map(b => [id, a.id, b.id]));
+            : size === 3 ? neighbors.slice(0, 5).flatMap((a, i) => neighbors.slice(i + 1, 7).map(b => [id, a.id, b.id]))
+            : [[id, ...neighbors.slice(0, 3).map(n => n.id)]];
+        const sliceEnd = Math.min(until, Date.now() + (size === 1 ? 250 : 600));
         let solved = false;
         for (const ids of sets) {
+            if (Date.now() >= sliceEnd) break;
             for (const strict of (size === 1 ? [true, false] : [false])) {
                 if (Date.now() >= until) return board;
                 if (options?.yieldEvery) await new Promise<void>(resolve => setTimeout(resolve, 0));
                 throwIfGeneratorAborted(options?.signal);
                 const next = solveRooms(ctx, board, ids, strict ? undefined : key, strict,
-                    Math.min(until, Date.now() + (size === 1 ? 100 : 150)));
+                    Math.min(sliceEnd, Date.now() + (size === 1 ? 100 : 150)), missing.filter(l => ids.includes(l.classId)));
                 if (!next) continue;
                 // Never trade this teacher's return for another one. This also covers
                 // previously split pairs admitted as boundary conditions in targeted mode.
                 const before = returnCosts(open), after = returnCosts(classReturns(next));
                 if ([...after].some(([k, v]) => { const b = before.get(k); return !b || v.n > b.n || v.worst > b.worst || v.total > b.total; })) continue;
                 if ([...dailyGroupingIssues(next, ruleFor)].some(([k, l]) => !issues.has(k) || key === pairKey(l))) continue;
-                board = next; solved = true; break;
+                board = next;
+                missing = missing.filter(l => !ids.includes(l.classId));
+                solved = true; break;
             }
             if (solved) break;
         }

@@ -488,8 +488,8 @@ export async function runGeneratorEngine(
     const pins = data.pinnedLessons?.length ? data.pinnedLessons : manual.length ? manual
         : data.status === 'Finalizado' || legacy.length >= Math.max(10, totalRequested * 0.8) ? [] : legacy;
     const initialFixed = pins.filter(l => classById.has(l.classId) && teacherById.has(l.teacherId) && subjectById.has(l.subjectId));
-    const repair = (board: FixedLesson[], budget: number) => repairClassReturns(
-        data, board, originalDays, slotsPerDay, getEffectiveGroupingRule, initialFixed, budget, options
+    const repair = (board: FixedLesson[], budget: number, missing?: SchedulingFailure[]) => repairClassReturns(
+        data, board, originalDays, slotsPerDay, getEffectiveGroupingRule, initialFixed, budget, { signal, yieldEvery, missing }
     );
     const previous = options?.previousLessons;
     let incumbent: FixedLesson[] | undefined;
@@ -499,7 +499,8 @@ export async function runGeneratorEngine(
         onProgress?.(5, 'Verificando a continuidade da grade anterior...');
         incumbent = await repair(prior, 3500);
         throwIfGeneratorAborted(signal);
-        if (incumbent !== prior && classReturns(incumbent).length === 0 && !dailyGroupingIssues(incumbent, getEffectiveGroupingRule).size) {
+        if (!reusableWeek(data, incumbent, originalDays, slotsPerDay, initialFixed)) incumbent = undefined;
+        if (incumbent && incumbent !== prior && classReturns(incumbent).length === 0 && !dailyGroupingIssues(incumbent, getEffectiveGroupingRule).size) {
             onProgress?.(100, 'Grade completa, sem retornos à mesma turma no dia.');
             return { fixedLessons: incumbent, failures: [] };
         }
@@ -2961,7 +2962,22 @@ export async function runGeneratorEngine(
         throwIfGeneratorAborted(signal);
         const keptFailures = bestResult.failures;
         const polished = runAttempt(bestResult.fixedLessons);
-        bestResult = { ...polished, fixedLessons: await repair(polished.fixedLessons, 5000), failures: keptFailures };
+        // A missing lesson is an additional weekly quota, not an occupied or pinned cell.
+        // Only clear a placement failure after recounting the actual subject load.
+        const subjectKey = (l: { classId: string; subjectId: string }) => `${l.classId}|${l.subjectId}`;
+        const remaining = new Map<string, number>();
+        for (const c of data.classes) for (const [s, n] of Object.entries(c.lessonsPerSubject || {})) remaining.set(`${c.id}|${s}`, n);
+        for (const l of polished.fixedLessons) remaining.set(subjectKey(l), (remaining.get(subjectKey(l)) ?? 0) - 1);
+        const missing = keptFailures.filter(f => {
+            const k = subjectKey(f), left = remaining.get(k) ?? 0;
+            if (f.reason === 'NO_TEACHER' || !teacherById.has(f.teacherId) || left <= 0) return false;
+            remaining.set(k, left - 1);
+            return true;
+        });
+        const fixedLessons = await repair(polished.fixedLessons, 5000, missing);
+        const recovered = new Set(missing.filter(f => fixedLessons.length > polished.fixedLessons.length &&
+            fixedLessons.filter(l => l.classId === f.classId && l.subjectId === f.subjectId).length === classById.get(f.classId)?.lessonsPerSubject[f.subjectId]));
+        bestResult = { ...polished, fixedLessons, failures: keptFailures.filter(f => !recovered.has(f)) };
     }
     if (incumbent) {
         const oldIssues = dailyGroupingIssues(incumbent, getEffectiveGroupingRule).size;
@@ -2975,9 +2991,10 @@ export async function runGeneratorEngine(
     throwIfGeneratorAborted(signal);
 
     if (onProgress) {
-        onProgress(100, bestResult.failures.length === 0
-            ? "Grade gerada com sucesso!"
-            : "Grade gerada com o menor número de conflitos encontrado.");
+        const returns = softOpts.minimizeMovement !== false ? classReturns(bestResult.fixedLessons).length : 0;
+        onProgress(100, bestResult.failures.length ? 'Grade gerada com aulas pendentes.'
+            : returns ? `Carga completa; ${returns} retorno(s) à mesma turma no dia.`
+                : 'Grade gerada com sucesso!');
     }
 
     return { fixedLessons: bestResult.fixedLessons, failures: bestResult.failures };

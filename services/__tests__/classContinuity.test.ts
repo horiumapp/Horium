@@ -77,6 +77,14 @@ describe('continuidade da turma no resultado entregue', () => {
         }
     });
 
+    it('recupera a última aula sem recriar o retorno nem trocar a carga de professor', async () => {
+        const full = crossed(), data = school(full, [mon], 4);
+        const missing = full[2], partial = full.filter(l => l !== missing);
+        const result = await repairClassReturns(data, partial, [mon], 4, () => parseGroupingRule(), [full[0]], 1500, { missing: [missing] });
+        check(full, result);
+        expect(result).toContainEqual(full[0]);
+    });
+
     it('corrige 2º/5º e 3º/6º: mantém a dupla 2–1, separa as duas avulsas por dia e preserva o ND', async () => {
         const before = [
             lesson(mon, 1, 'A', 'T', 'cien'), lesson(mon, 4, 'A', 'T', 'cien'), lesson(tue, 4, 'A', 'T', 'cien'),
