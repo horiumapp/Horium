@@ -1,4 +1,4 @@
-﻿# Dump do Postgres do Horium para a pasta backups/ (ignorada pelo git).
+# Dump do Postgres do Horium para a pasta backups/ (ignorada pelo git).
 # Comprovantes e anexos do Storage não entram neste arquivo.
 #
 # A porta direta está fechada para a internet. No painel do Supabase:

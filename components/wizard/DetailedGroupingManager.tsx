@@ -1,4 +1,4 @@
-﻿
+
 import React, { useState, useMemo } from 'react';
 import { Modal } from '../ui/Modal';
 import { SetupData } from '../../types';
