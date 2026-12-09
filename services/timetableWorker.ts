@@ -1,5 +1,5 @@
 import { SetupData, FixedLesson, SchedulingFailure, AvailabilityStatus } from '../types';
-import { ensureScheduleSlots } from '../utils/scheduleUtils';
+import { ensureScheduleSlots, normalizeGrouping } from '../utils/scheduleUtils';
 import { runPreflightFeasibility } from './enginePreflight';
 import { throwIfGeneratorAborted } from './generatorAbort';
 import { classReturns, dailyGroupingIssues, repairClassReturns, reusableWeek } from './classContinuity';
@@ -244,9 +244,10 @@ export async function runGeneratorEngine(
     const effectiveRuleMemo = new Map<string, GroupingRule>();
 
     const getGroupingRuleFor = (teacherId: string, classId: string, subjectId: string): GroupingRule => {
-        const raw = data.assignmentGroupings?.[`${teacherId}|${classId}|${subjectId}`] ||
-            data.teacherGroupings?.[teacherId] ||
-            data.generalGrouping ||
+        const raw =
+            normalizeGrouping(data.assignmentGroupings?.[`${teacherId}|${classId}|${subjectId}`]) ||
+            normalizeGrouping(data.teacherGroupings?.[teacherId]) ||
+            normalizeGrouping(data.generalGrouping) ||
             'Agrupar no máximo 2 aulas por dia SEGUIDAS';
         return parseGroupingRule(raw);
     };
@@ -528,9 +529,9 @@ export async function runGeneratorEngine(
                                         classId,
                                         subjectId,
                                         lessons: classroom.lessonsPerSubject?.[subjectId] || 0,
-                                        grouping: data.assignmentGroupings?.[`${teacher.id}|${classId}|${subjectId}`] ||
-                                            data.teacherGroupings?.[teacher.id] ||
-                                            data.generalGrouping ||
+                                        grouping: normalizeGrouping(data.assignmentGroupings?.[`${teacher.id}|${classId}|${subjectId}`]) ||
+                                            normalizeGrouping(data.teacherGroupings?.[teacher.id]) ||
+                                            normalizeGrouping(data.generalGrouping) ||
                                             'Não Especificado',
                                         rule
                                     });

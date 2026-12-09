@@ -74,28 +74,15 @@ describe('Admin Security & Dynamic Role Verification', () => {
     });
 
     describe('getPendingLicensesCount', () => {
-        it('deve consultar a contagem de licenças com status Aguardando', async () => {
-            const mockSelect = vi.fn().mockReturnThis();
-            const mockEq = vi.fn().mockResolvedValue({
-                count: 5,
+        it('deve consultar a contagem de licenças pendentes via RPC oficial', async () => {
+            mockRpc.mockResolvedValue({
+                data: 5,
                 error: null
-            });
-
-            mockFrom.mockReturnValue({
-                select: mockSelect,
-                eq: mockEq
-            });
-
-            // Configuração do encadeamento select -> eq
-            mockSelect.mockReturnValue({
-                eq: mockEq
             });
 
             const count = await adminLicenseService.getPendingLicensesCount();
 
-            expect(mockFrom).toHaveBeenCalledWith('licenses');
-            expect(mockSelect).toHaveBeenCalledWith('*', { count: 'exact', head: true });
-            expect(mockEq).toHaveBeenCalledWith('payment_status', 'Aguardando');
+            expect(mockRpc).toHaveBeenCalledWith('get_pending_licenses_count_rpc');
             expect(count).toBe(5);
         });
     });

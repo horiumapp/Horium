@@ -10,7 +10,32 @@ import { teacherColorMap } from '../utils/teacherColors';
  */
 export const excelText = (value: unknown) => {
     const text = String(value ?? '');
-    return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    return /^(?:\s*[=+\-@]|[\t\r\n])/.test(text) ? `'${text}` : text;
+};
+
+export const sanitizeFileName = (name: string, fallback = 'Horário'): string => {
+    const cleaned = name
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return cleaned || fallback;
+};
+
+export const sanitizeSheetName = (rawName: string, usedLowerNames: Set<string>, fallbackIndex: number): string => {
+    const cleaned = rawName
+        .replace(/[\\/*?:[\]]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const base = (cleaned || `Dia ${fallbackIndex + 1}`).slice(0, 31);
+    let candidate = base;
+    let suffix = 1;
+    while (usedLowerNames.has(candidate.toLowerCase())) {
+        const tag = ` ${fallbackIndex + 1}${suffix > 1 ? `_${suffix}` : ''}`;
+        candidate = `${base.slice(0, Math.max(1, 31 - tag.length))}${tag}`;
+        suffix++;
+    }
+    usedLowerNames.add(candidate.toLowerCase());
+    return candidate;
 };
 
 const formatHexColor = (color?: string, fallback = '#FFFFFF'): string => {
@@ -118,12 +143,12 @@ export const excelService = {
             }))
         ];
 
-        const lessons = data.schedule?.[0]?.slots?.filter(s => s.type === 'AULA') || [];
+        const lessons = normalizedData.schedule?.[0]?.slots?.filter(s => s.type === 'AULA') || [];
         const teacherColors = teacherColorMap(normalizedData.teachers);
 
         const lessonRows: Row[] = lessons.map((lesson, idx) => {
             const timeCell: Cell = {
-                value: `${lesson.start} - ${lesson.end}\n${idx + 1}ª AULA`,
+                value: excelText(`${lesson.start} - ${lesson.end}\n${idx + 1}ª AULA`),
                 fontWeight: 'bold',
                 align: 'center',
                 alignVertical: 'center',
@@ -135,17 +160,17 @@ export const excelService = {
             };
 
             const dayCells: Cell[] = activeDays.map(day => {
-                const lessonData = data.fixedLessons?.find(fl =>
+                const lessonData = normalizedData.fixedLessons?.find(fl =>
                     fl.day === day &&
                     fl.slotIndex === idx &&
                     (viewMode === 'CLASS' ? fl.classId === selectedId : fl.teacherId === selectedId)
                 );
 
                 if (lessonData) {
-                    const subject = data.subjects.find(s => s.id === lessonData.subjectId);
+                    const subject = normalizedData.subjects.find(s => s.id === lessonData.subjectId);
                     const otherEntity = viewMode === 'CLASS'
-                        ? data.teachers.find(t => t.id === lessonData.teacherId)?.name
-                        : data.classes.find(c => c.id === lessonData.classId)?.name;
+                        ? normalizedData.teachers.find(t => t.id === lessonData.teacherId)?.name
+                        : normalizedData.classes.find(c => c.id === lessonData.classId)?.name;
 
                     const subjectName = subject?.shortName || subject?.name || '';
                     const entityLabel = otherEntity ? `\n(${otherEntity})` : '';
@@ -190,7 +215,8 @@ export const excelService = {
             columns,
         }).toBlob();
 
-        saveAs(blob, `Horário - ${entityName || 'Geral'}.xlsx`);
+        const safeEntityName = sanitizeFileName(entityName || 'Geral', 'Geral');
+        saveAs(blob, `Horário - ${safeEntityName}.xlsx`);
     },
 
     /**
@@ -262,7 +288,7 @@ export const excelService = {
 
             const lessonRows: Row[] = lessons.map((lesson, idx) => {
                 const timeCell: Cell = {
-                    value: `${lesson.start} - ${lesson.end}\n${idx + 1}ª AULA`,
+                    value: excelText(`${lesson.start} - ${lesson.end}\n${idx + 1}ª AULA`),
                     fontWeight: 'bold',
                     align: 'center',
                     alignVertical: 'center',
@@ -317,9 +343,7 @@ export const excelService = {
                 return [timeCell, ...classCells];
             });
 
-            let sheetName = (dayName || `Dia ${dayIndex + 1}`).slice(0, 31);
-            if (usedSheetNames.has(sheetName)) sheetName = `${sheetName.slice(0, 28)} ${dayIndex + 1}`;
-            usedSheetNames.add(sheetName);
+            const sheetName = sanitizeSheetName(dayName || `Dia ${dayIndex + 1}`, usedSheetNames, dayIndex);
 
             return {
                 data: [titleRow, emptyRow, headerRow, ...lessonRows],

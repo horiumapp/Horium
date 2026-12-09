@@ -36,22 +36,38 @@ export const scheduleService = {
 
         const todayStr = businessToday();
 
+        const sortedLicenses = [...(licensesData || [])].sort((a, b) => {
+            const ta = a.created_at ? Date.parse(a.created_at) : 0;
+            const tb = b.created_at ? Date.parse(b.created_at) : 0;
+            return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+        });
+
         // Licenças ativas devidamente validadas e aprovadas pelo administrador
-        const activeApprovedUserLicenses = (licensesData || []).filter(l => {
+        const activeApprovedUserLicenses = sortedLicenses.filter(l => {
             return l.payment_status === 'Aprovado' && !isBusinessDateExpired(l.valid_until, todayStr);
         });
 
         // Licenças pendentes aguardando validação do administrador
-        const pendingUserLicenses = (licensesData || []).filter(l => {
+        const pendingUserLicenses = sortedLicenses.filter(l => {
             return l.payment_status === 'Aguardando' || l.payment_status === 'under_review';
         });
 
         const isAdmin = await adminLicenseService.isCurrentUserAdmin().catch(() => false);
 
         return (schedulesData || []).map(item => {
-            // 1. Licença vinculada diretamente por schedule_id
-            const specificLicense = (licensesData || []).find(l => l.schedule_id === item.id);
             const classCount = Array.isArray(item.data?.classes) ? item.data.classes.length : 0;
+
+            // 1. Licença vinculada diretamente por schedule_id (prioriza ativa dentro do limite, depois ativa, pendente, mais recente)
+            const scheduleLicenses = sortedLicenses.filter(l => l.schedule_id === item.id);
+            const specificLicense =
+                scheduleLicenses.find(l =>
+                    l.payment_status === 'Aprovado' &&
+                    !isBusinessDateExpired(l.valid_until, todayStr) &&
+                    (typeof l.classes_amount !== 'number' || l.classes_amount >= classCount)
+                ) ||
+                scheduleLicenses.find(l => l.payment_status === 'Aprovado' && !isBusinessDateExpired(l.valid_until, todayStr)) ||
+                scheduleLicenses.find(l => l.payment_status === 'Aguardando' || l.payment_status === 'under_review') ||
+                scheduleLicenses[0];
 
             // Licença legada sem schedule_id só cobre grades cujo nº de turmas cabe no cupo contratado
             const legacyCoveringLicense = activeApprovedUserLicenses.find(l =>
@@ -89,8 +105,14 @@ export const scheduleService = {
             } else if (legacyCoveringLicense) {
                 isApproved = true;
                 licenseStatus = 'Aprovado';
-            } else if (item.is_licensed === true && activeApprovedUserLicenses.some(l => l.schedule_id === item.id || l.schedule_id == null)) {
-                // Flag server-side só vale se ainda existir licença aprovada relacionada
+            } else if (
+                item.is_licensed === true &&
+                activeApprovedUserLicenses.some(l =>
+                    (l.schedule_id === item.id || l.schedule_id == null) &&
+                    (typeof l.classes_amount !== 'number' || l.classes_amount >= classCount)
+                )
+            ) {
+                // Flag server-side só vale se ainda existir licença aprovada relacionada dentro do limite
                 isApproved = true;
                 licenseStatus = 'Aprovado';
             } else if (pendingUserLicenses.length > 0) {
@@ -156,6 +178,7 @@ export const scheduleService = {
                     .select('data, version')
                     .eq('id', id)
                     .eq('user_id', user.id)
+                    .is('deleted_at', null)
                     .single();
                 const existingLogo = existing?.data?.institution?.logo;
                 if (typeof existingLogo === 'string' && existingLogo.length > 0) {
@@ -203,7 +226,8 @@ export const scheduleService = {
                 .from('schedules')
                 .update(payload)
                 .eq('id', id)
-                .eq('user_id', user.id);
+                .eq('user_id', user.id)
+                .is('deleted_at', null);
 
             if (expectedVersion !== undefined) {
                 query = query.eq('version', expectedVersion);
@@ -224,6 +248,8 @@ export const scheduleService = {
                 createdAt: data.created_at,
                 updatedAt: data.updated_at,
                 version: typeof data.version === 'number' ? data.version : nextVersion,
+                isLicensed: scheduleData.isLicensed,
+                licenseStatus: scheduleData.licenseStatus,
                 fixedLessons: scheduleData.fixedLessons || data.data?.fixedLessons || []
             };
         } else {
@@ -243,6 +269,8 @@ export const scheduleService = {
                 createdAt: data.created_at,
                 updatedAt: data.updated_at,
                 version: typeof data.version === 'number' ? data.version : 1,
+                isLicensed: scheduleData.isLicensed,
+                licenseStatus: scheduleData.licenseStatus,
                 fixedLessons: scheduleData.fixedLessons || data.data?.fixedLessons || []
             };
         }

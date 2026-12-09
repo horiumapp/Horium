@@ -102,7 +102,7 @@ CREATE TABLE IF NOT EXISTS public.schedules (
     user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
     name TEXT,
     data JSONB,
-    version INTEGER DEFAULT 1,
+    version INTEGER NOT NULL DEFAULT 1,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc', now()),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc', now()),
     deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
@@ -149,6 +149,27 @@ CREATE TRIGGER trg_protect_schedule_license
 BEFORE INSERT OR UPDATE ON public.schedules
 FOR EACH ROW
 EXECUTE FUNCTION public.protect_schedule_license_status();
+
+CREATE OR REPLACE FUNCTION public.protect_schedule_version()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    IF NEW.version IS NULL THEN
+        NEW.version := COALESCE(OLD.version, 0) + 1;
+    ELSIF OLD.version IS NOT NULL AND NEW.version < OLD.version THEN
+        RAISE EXCEPTION 'Versão da grade inválida.';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_schedule_version ON public.schedules;
+CREATE TRIGGER trg_protect_schedule_version
+BEFORE UPDATE ON public.schedules
+FOR EACH ROW
+EXECUTE FUNCTION public.protect_schedule_version();
 
 
 -- 2.1 TABELA SCHEDULE_SOLUTIONS (Soluções de Horários Segregadas com Paywall Server-Side)
@@ -347,6 +368,32 @@ DROP POLICY IF EXISTS "Admins can update tickets" ON public.tickets;
 CREATE POLICY "Admins can update tickets" ON public.tickets
 FOR UPDATE TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
 
+-- Validação na criação de chamado: status inicial fixo e limites de tamanho
+CREATE OR REPLACE FUNCTION public.protect_ticket_insert()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF NOT public.is_admin() THEN
+        NEW.status := 'aberto';
+    END IF;
+
+    IF char_length(btrim(COALESCE(NEW.subject, ''))) NOT BETWEEN 1 AND 200 THEN
+        RAISE EXCEPTION 'Assunto do chamado inválido (1 a 200 caracteres).';
+    END IF;
+
+    IF char_length(btrim(COALESCE(NEW.description, ''))) NOT BETWEEN 1 AND 5000 THEN
+        RAISE EXCEPTION 'Descrição do chamado inválida (1 a 5000 caracteres).';
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;
+
+DROP TRIGGER IF EXISTS trg_protect_ticket_insert ON public.tickets;
+CREATE TRIGGER trg_protect_ticket_insert
+BEFORE INSERT ON public.tickets
+FOR EACH ROW
+EXECUTE FUNCTION public.protect_ticket_insert();
+
 -- Anexo só pode ser caminho relativo na pasta do autor. URL absoluta é recusada.
 CREATE OR REPLACE FUNCTION public.protect_ticket_attachment_path()
 RETURNS TRIGGER AS $$
@@ -363,6 +410,17 @@ BEGIN
 
     IF NOT public.is_admin() AND NEW.user_id IS DISTINCT FROM auth.uid() THEN
         RAISE EXCEPTION 'Caminho de anexo inválido ou inseguro.';
+    END IF;
+
+    IF TG_OP = 'INSERT' OR NEW.image_url IS DISTINCT FROM OLD.image_url THEN
+        IF NOT EXISTS (
+            SELECT 1
+            FROM storage.objects o
+            WHERE o.bucket_id = 'tickets-attachments'
+              AND o.name = NEW.image_url
+        ) THEN
+            RAISE EXCEPTION 'Anexo não encontrado no armazenamento do usuário.';
+        END IF;
     END IF;
 
     RETURN NEW;
@@ -468,6 +526,16 @@ CREATE TRIGGER trg_audit_schedules
 AFTER INSERT OR UPDATE OR DELETE ON public.schedules
 FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
 
+DROP TRIGGER IF EXISTS trg_audit_admin_users ON public.admin_users;
+CREATE TRIGGER trg_audit_admin_users
+AFTER INSERT OR UPDATE OR DELETE ON public.admin_users
+FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+DROP TRIGGER IF EXISTS trg_audit_tickets ON public.tickets;
+CREATE TRIGGER trg_audit_tickets
+AFTER INSERT OR UPDATE OR DELETE ON public.tickets
+FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
 
 -- 7. FUNÇÕES SEGURAS PARA ADMINISTRAÇÃO E REGRAS DE NEGÓCIO (RPC COM SECURITY DEFINER)
 
@@ -526,10 +594,15 @@ RETURNS VOID AS $$
 DECLARE
     v_schedule_id UUID;
     v_user_id UUID;
+    v_classes_amount INTEGER;
     v_already_approved BOOLEAN;
 BEGIN
     IF NOT public.is_admin() THEN
         RAISE EXCEPTION 'Acesso negado. Apenas administradores podem aprovar licenças.';
+    END IF;
+
+    IF p_valid_until IS NULL OR p_valid_until < public.business_today() THEN
+        RAISE EXCEPTION 'Data de validade inválida ou no passado.';
     END IF;
 
     -- Trava e verificação de idempotência
@@ -537,6 +610,10 @@ BEGIN
     FROM public.licenses
     WHERE id = p_license_id
     FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Licença não encontrada.';
+    END IF;
 
     IF v_already_approved IS TRUE THEN
         -- Já aprovado: operação idempotente
@@ -549,14 +626,21 @@ BEGIN
         payment_status = 'Aprovado',
         valid_until = p_valid_until
     WHERE id = p_license_id
-    RETURNING schedule_id, user_id INTO v_schedule_id, v_user_id;
+    RETURNING schedule_id, user_id, classes_amount INTO v_schedule_id, v_user_id, v_classes_amount;
 
     -- Sincroniza a tabela schedules (mesmo se schedule_id era NULL originalmente na solicitação)
     IF v_schedule_id IS NULL AND v_user_id IS NOT NULL THEN
         SELECT id INTO v_schedule_id
-        FROM public.schedules
-        WHERE user_id = v_user_id AND deleted_at IS NULL
-        ORDER BY created_at DESC
+        FROM public.schedules s
+        WHERE s.user_id = v_user_id
+          AND s.deleted_at IS NULL
+          AND COALESCE(v_classes_amount, 0) >= (
+                CASE
+                    WHEN jsonb_typeof(s.data->'classes') = 'array' THEN jsonb_array_length(s.data->'classes')
+                    ELSE 0
+                END
+          )
+        ORDER BY s.created_at DESC
         LIMIT 1;
 
         IF v_schedule_id IS NOT NULL THEN
@@ -624,13 +708,13 @@ BEGIN
             WHERE l.user_id = v_user_id
               AND l.payment_status = 'Aprovado'
               AND (l.valid_until IS NULL OR l.valid_until >= public.business_today())
-              AND (
-                    l.schedule_id = s.id
-                    OR (
-                        l.schedule_id IS NULL
-                        AND COALESCE(l.classes_amount, 0) >= jsonb_array_length(COALESCE(s.data->'classes', '[]'::jsonb))
-                    )
+              AND COALESCE(l.classes_amount, 0) >= (
+                    CASE
+                        WHEN jsonb_typeof(s.data->'classes') = 'array' THEN jsonb_array_length(s.data->'classes')
+                        ELSE 0
+                    END
               )
+              AND (l.schedule_id = s.id OR l.schedule_id IS NULL)
       );
 
     INSERT INTO public.notifications (user_id, title, message)
@@ -680,13 +764,13 @@ BEGIN
             WHERE l.user_id = v_user_id
               AND l.payment_status = 'Aprovado'
               AND (l.valid_until IS NULL OR l.valid_until >= public.business_today())
-              AND (
-                    l.schedule_id = s.id
-                    OR (
-                        l.schedule_id IS NULL
-                        AND COALESCE(l.classes_amount, 0) >= jsonb_array_length(COALESCE(s.data->'classes', '[]'::jsonb))
-                    )
+              AND COALESCE(l.classes_amount, 0) >= (
+                    CASE
+                        WHEN jsonb_typeof(s.data->'classes') = 'array' THEN jsonb_array_length(s.data->'classes')
+                        ELSE 0
+                    END
               )
+              AND (l.schedule_id = s.id OR l.schedule_id IS NULL)
       );
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;
@@ -777,6 +861,7 @@ CREATE OR REPLACE FUNCTION public.request_license_order(
 RETURNS UUID AS $$
 DECLARE
     v_schedule_owner UUID;
+    v_actual_classes_count INTEGER;
     v_price_per_class NUMERIC;
     v_total_price NUMERIC;
     v_license_id UUID;
@@ -798,6 +883,18 @@ BEGIN
         RAISE EXCEPTION 'Quantidade de turmas inválida: %', p_classes_amount;
     END IF;
 
+    IF p_receipt_path IS NULL OR btrim(p_receipt_path) = '' THEN
+        RAISE EXCEPTION 'O comprovante de pagamento é obrigatório.';
+    END IF;
+
+    -- Só caminho relativo na pasta do usuário autenticado. URL absoluta é recusada.
+    IF p_receipt_path !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-zA-Z0-9_\.\-]+\.(png|jpe?g|webp|pdf)$'
+       OR split_part(p_receipt_path, '/', 1) IS DISTINCT FROM auth.uid()::text THEN
+        RAISE EXCEPTION 'Caminho de comprovante inválido ou inseguro.';
+    END IF;
+
+    PERFORM pg_advisory_xact_lock(hashtext('license_order:' || auth.uid()::text));
+
     SELECT COUNT(*) INTO v_pending_count
     FROM public.licenses
     WHERE user_id = auth.uid()
@@ -807,23 +904,23 @@ BEGIN
         RAISE EXCEPTION 'Há pedidos pendentes demais. Aguarde a análise ou cancele um pedido antigo.';
     END IF;
 
-    DECLARE
-        v_actual_classes_count INTEGER;
-    BEGIN
-        SELECT user_id, jsonb_array_length(COALESCE(data->'classes', '[]'::jsonb))
-        INTO v_schedule_owner, v_actual_classes_count
-        FROM public.schedules
-        WHERE id = p_schedule_id;
+    SELECT user_id,
+           CASE
+               WHEN jsonb_typeof(data->'classes') = 'array' THEN jsonb_array_length(data->'classes')
+               ELSE 0
+           END
+    INTO v_schedule_owner, v_actual_classes_count
+    FROM public.schedules
+    WHERE id = p_schedule_id AND deleted_at IS NULL;
 
-        IF v_schedule_owner IS NULL OR v_schedule_owner IS DISTINCT FROM auth.uid() THEN
-            RAISE EXCEPTION 'A grade especificada não pertence ao usuário autenticado.';
-        END IF;
+    IF v_schedule_owner IS NULL OR v_schedule_owner IS DISTINCT FROM auth.uid() THEN
+        RAISE EXCEPTION 'A grade especificada não pertence ao usuário autenticado.';
+    END IF;
 
-        IF v_actual_classes_count > 0 AND p_classes_amount < v_actual_classes_count THEN
-            RAISE EXCEPTION 'A quantidade contratada (% turmas) não pode ser inferior ao total de turmas cadastradas na grade (% turmas).',
-                p_classes_amount, v_actual_classes_count;
-        END IF;
-    END;
+    IF v_actual_classes_count > 0 AND p_classes_amount < v_actual_classes_count THEN
+        RAISE EXCEPTION 'A quantidade contratada (% turmas) não pode ser inferior ao total de turmas cadastradas na grade (% turmas).',
+            p_classes_amount, v_actual_classes_count;
+    END IF;
 
     -- Validação da duração e determinação do preço unitário oficial
     IF p_duration = '06 meses' THEN
@@ -838,21 +935,13 @@ BEGIN
 
     v_total_price := p_classes_amount * v_price_per_class;
 
-    -- Só caminho relativo na pasta do usuário autenticado. URL absoluta é recusada.
-    IF p_receipt_path IS NOT NULL AND p_receipt_path <> '' THEN
-        IF p_receipt_path !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[a-zA-Z0-9_\.\-]+\.(png|jpe?g|webp|pdf)$'
-           OR split_part(p_receipt_path, '/', 1) IS DISTINCT FROM auth.uid()::text THEN
-            RAISE EXCEPTION 'Caminho de comprovante inválido ou inseguro.';
-        END IF;
-
-        IF NOT EXISTS (
-            SELECT 1
-            FROM storage.objects o
-            WHERE o.bucket_id = 'receipts'
-              AND o.name = p_receipt_path
-        ) THEN
-            RAISE EXCEPTION 'Comprovante não encontrado no armazenamento do usuário.';
-        END IF;
+    IF NOT EXISTS (
+        SELECT 1
+        FROM storage.objects o
+        WHERE o.bucket_id = 'receipts'
+          AND o.name = p_receipt_path
+    ) THEN
+        RAISE EXCEPTION 'Comprovante não encontrado no armazenamento do usuário.';
     END IF;
 
     -- Insere a licença com valor e dados auditados no servidor
@@ -905,7 +994,10 @@ BEGIN
     END IF;
 
     SELECT user_id, is_licensed, data,
-           jsonb_array_length(COALESCE(data->'classes', '[]'::jsonb))
+           CASE
+               WHEN jsonb_typeof(data->'classes') = 'array' THEN jsonb_array_length(data->'classes')
+               ELSE 0
+           END
     INTO v_owner_id, v_is_licensed, v_data, v_class_count
     FROM public.schedules
     WHERE id = p_schedule_id AND deleted_at IS NULL;
@@ -919,20 +1011,15 @@ BEGIN
         RAISE EXCEPTION 'Acesso negado.';
     END IF;
 
-    -- Validação do Paywall no Servidor (Valida estritamente vigência na tabela licenses)
+    -- Validação do Paywall no Servidor (Valida estritamente vigência e cupo na tabela licenses)
     IF NOT public.is_admin() THEN
         IF NOT EXISTS (
             SELECT 1 FROM public.licenses l
             WHERE l.payment_status = 'Aprovado'
               AND (l.valid_until IS NULL OR l.valid_until >= public.business_today())
-              AND (
-                    l.schedule_id = p_schedule_id
-                    OR (
-                        l.user_id = v_owner_id
-                        AND l.schedule_id IS NULL
-                        AND COALESCE(l.classes_amount, 0) >= COALESCE(v_class_count, 0)
-                    )
-              )
+              AND l.user_id = v_owner_id
+              AND COALESCE(l.classes_amount, 0) >= COALESCE(v_class_count, 0)
+              AND (l.schedule_id = p_schedule_id OR l.schedule_id IS NULL)
         ) THEN
             -- Revogação efetiva: a flag e qualquer cópia legada da solução saem no mesmo UPDATE.
             UPDATE public.schedules
@@ -1015,8 +1102,15 @@ FOR DELETE TO authenticated
 USING (
     bucket_id = 'receipts' 
     AND (
-        (storage.foldername(name))[1] = auth.uid()::text
-        OR public.is_admin()
+        public.is_admin()
+        OR (
+            (storage.foldername(name))[1] = auth.uid()::text
+            AND NOT EXISTS (
+                SELECT 1
+                FROM public.licenses l
+                WHERE l.receipt_url = name
+            )
+        )
     )
 );
 
@@ -1043,8 +1137,15 @@ FOR DELETE TO authenticated
 USING (
     bucket_id = 'tickets-attachments'
     AND (
-        (storage.foldername(name))[1] = auth.uid()::text
-        OR public.is_admin()
+        public.is_admin()
+        OR (
+            (storage.foldername(name))[1] = auth.uid()::text
+            AND NOT EXISTS (
+                SELECT 1
+                FROM public.tickets t
+                WHERE t.image_url = name
+            )
+        )
     )
 );
 
@@ -1146,4 +1247,54 @@ BEGIN
         EXECUTE 'REVOKE ALL ON TABLE public.schema_migrations FROM authenticated';
     END IF;
 END $$;
+
+-- 12. Grants: RPCs e funções auxiliares restritas a authenticated (não anon/PUBLIC)
+DO $$
+DECLARE
+    fn text;
+BEGIN
+    FOREACH fn IN ARRAY ARRAY[
+        'is_admin()',
+        'business_today()',
+        'get_schedule_solution(uuid)',
+        'request_license_order(uuid, text, integer, text)',
+        'approve_license_rpc(uuid, date)',
+        'reject_license_rpc(uuid)',
+        'delete_license_rpc(uuid)',
+        'get_pending_licenses_count_rpc()',
+        'get_admin_tickets()',
+        'update_ticket_status_rpc(uuid, text)',
+        'send_admin_notification(uuid, text, text)',
+        'is_current_user_admin()',
+        'get_admin_licenses()'
+    ]
+    LOOP
+        BEGIN
+            EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC', fn);
+        EXCEPTION WHEN undefined_function THEN
+            NULL;
+        END;
+        BEGIN
+            EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM anon', fn);
+        EXCEPTION WHEN undefined_object OR undefined_function THEN
+            NULL;
+        END;
+        BEGIN
+            EXECUTE format('GRANT EXECUTE ON FUNCTION public.%s TO authenticated', fn);
+        EXCEPTION WHEN undefined_function THEN
+            NULL;
+        END;
+    END LOOP;
+END $$;
+
+INSERT INTO public.schema_migrations (version)
+VALUES
+    ('0001_profiles_rls_and_license_notices'),
+    ('0002_admin_identity_and_audit_immutability'),
+    ('0003_close_open_policies_and_migration_ledger'),
+    ('0004_audit_payload_license_revocation'),
+    ('0005_security_hardening'),
+    ('0006_schedules_version_occ'),
+    ('0007_paywall_and_hardening')
+ON CONFLICT (version) DO NOTHING;
 

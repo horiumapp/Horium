@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Modal } from '../ui/Modal';
 import { SetupData } from '../../types';
 import { GENERAL_GROUPING_OPTIONS } from '../../constants';
+import { normalizeGrouping } from '../../utils/scheduleUtils';
 
 interface TeacherGroupingManagerProps {
     isOpen: boolean;
@@ -14,13 +15,19 @@ export const TeacherGroupingManager: React.FC<TeacherGroupingManagerProps> = ({ 
     const [query, setQuery] = useState('');
 
     const handleUpdateGrouping = (teacherId: string, grouping: string) => {
-        setData(prev => ({
-            ...prev,
-            teacherGroupings: {
-                ...(prev.teacherGroupings || {}),
-                [teacherId]: grouping
+        const normalized = normalizeGrouping(grouping);
+        setData(prev => {
+            const next = { ...(prev.teacherGroupings || {}) };
+            if (!normalized) {
+                delete next[teacherId];
+            } else {
+                next[teacherId] = normalized;
             }
-        }));
+            return {
+                ...prev,
+                teacherGroupings: next
+            };
+        });
     };
 
     const teachers = useMemo(() => {

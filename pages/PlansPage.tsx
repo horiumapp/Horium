@@ -6,6 +6,7 @@ import { supabase } from '../services/supabaseClient';
 import { pricingService, PLAN_OPTIONS, PlanDuration } from '../services/pricingService';
 import { toPublicError } from '../utils/publicError';
 import { receiptContentType, receiptFileProblem, receiptFileProblemAsync } from '../utils/safeMedia';
+import { SetupData } from '../types';
 import '../components/licenses/LicenseWorkspace.css';
 
 const DURATION_OPTIONS = PLAN_OPTIONS;
@@ -14,28 +15,60 @@ const FULL_PRICE_TABLE = pricingService.generatePriceTable();
 interface PlansPageProps {
   initialClasses?: number;
   scheduleId?: string;
+  schedules?: SetupData[];
   lockClasses?: boolean;
   onBackToStart?: () => void;
+  onCreateSchedule?: () => void;
 }
 
 const PlansPage: React.FC<PlansPageProps> = ({
   initialClasses = 4,
   scheduleId,
+  schedules = [],
   lockClasses = false,
-  onBackToStart
+  onBackToStart,
+  onCreateSchedule
 }) => {
+  const availableSchedules = useMemo(
+    () => schedules.filter((s): s is SetupData & { id: string } => Boolean(s.id)),
+    [schedules]
+  );
+  const [selectedScheduleId, setSelectedScheduleId] = useState<string>(() =>
+    scheduleId || (availableSchedules.length === 1 ? availableSchedules[0].id : '')
+  );
+
+  useEffect(() => {
+    if (scheduleId) {
+      setSelectedScheduleId(scheduleId);
+    } else if (!selectedScheduleId && availableSchedules.length === 1) {
+      setSelectedScheduleId(availableSchedules[0].id);
+    }
+  }, [scheduleId, availableSchedules, selectedScheduleId]);
+
+  const activeSchedule = useMemo(
+    () => availableSchedules.find(s => s.id === selectedScheduleId),
+    [availableSchedules, selectedScheduleId]
+  );
+  const effectiveScheduleId = scheduleId || selectedScheduleId;
+  const minClassesForSchedule = Math.max(1, activeSchedule?.classes?.length || (lockClasses ? initialClasses : 1));
+
   const [step, setStep] = useState<'SELECTION' | 'SUMMARY'>('SELECTION');
-  const [numClasses, setNumClasses] = useState(initialClasses);
+  const [numClasses, setNumClasses] = useState(Math.max(1, Math.min(100, initialClasses)));
   const [duration, setDuration] = useState<PlanDuration>('06 meses');
   const [showPriceTable, setShowPriceTable] = useState(false);
-  const [showPixQR, setShowPixQR] = useState(true);
 
-  // Pix specific states added from LicensePurchase
+  // Pix specific states
   const [timeLeft, setTimeLeft] = useState(15 * 60); // 15 minutes
   const [isExpired, setIsExpired] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<'pending' | 'upload_receipt' | 'verifying' | 'success' | 'under_review'>('pending');
   const [copied, setCopied] = useState(false);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    if (numClasses < minClassesForSchedule) {
+      setNumClasses(Math.min(100, minClassesForSchedule));
+    }
+  }, [minClassesForSchedule, numClasses]);
 
   const totalPrice = useMemo(() => {
     return pricingService.calculatePrice(numClasses, duration);
@@ -48,7 +81,7 @@ const PlansPage: React.FC<PlansPageProps> = ({
   );
 
   useEffect(() => {
-    if (!showPixQR || paymentStatus === 'success' || paymentStatus === 'verifying' || paymentStatus === 'upload_receipt' || isExpired) return;
+    if (step !== 'SUMMARY' || paymentStatus === 'success' || paymentStatus === 'verifying' || paymentStatus === 'upload_receipt' || paymentStatus === 'under_review' || isExpired) return;
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
@@ -62,7 +95,7 @@ const PlansPage: React.FC<PlansPageProps> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [showPixQR, paymentStatus, isExpired]);
+  }, [step, paymentStatus, isExpired]);
 
   const formatTime = (seconds: number) => {
     const m = Math.floor(seconds / 60);
@@ -90,10 +123,28 @@ const PlansPage: React.FC<PlansPageProps> = ({
     setReceiptFile(null);
   };
 
+  const handleEnterSummary = () => {
+    if (!effectiveScheduleId) {
+      alert('Selecione ou crie uma grade de horários antes de continuar para o pagamento.');
+      return;
+    }
+    setTimeLeft(15 * 60);
+    setIsExpired(false);
+    setPaymentStatus('pending');
+    setReceiptFile(null);
+    setStep('SUMMARY');
+  };
+
   const handleUploadReceipt = async () => {
     if (!receiptFile) return;
+    if (!effectiveScheduleId) {
+      alert('Selecione uma grade de horários válida antes de enviar o comprovante.');
+      setPaymentStatus('upload_receipt');
+      return;
+    }
 
     setPaymentStatus('verifying');
+    let uploadedPath: string | null = null;
 
     try {
       const { data: userData, error: userError } = await supabase.auth.getUser();
@@ -128,9 +179,11 @@ const PlansPage: React.FC<PlansPageProps> = ({
         return;
       }
 
+      uploadedPath = filePath;
+
       // Cria o pedido de licença exclusivamente via RPC segura request_license_order (Prevenção de Adulteração de Preço)
       const { error: rpcError } = await supabase.rpc('request_license_order', {
-        p_schedule_id: scheduleId || null,
+        p_schedule_id: effectiveScheduleId,
         p_duration: duration,
         p_classes_amount: numClasses,
         p_receipt_path: filePath
@@ -138,7 +191,8 @@ const PlansPage: React.FC<PlansPageProps> = ({
 
       if (rpcError) {
         console.error("RPC request_license_order falhou:", rpcError);
-        await supabase.storage.from('receipts').remove([filePath]);
+        await supabase.storage.from('receipts').remove([filePath]).catch(() => undefined);
+        uploadedPath = null;
         alert(toPublicError(rpcError, 'Falha na validação do pedido no servidor.'));
         setPaymentStatus('upload_receipt');
         return;
@@ -147,7 +201,11 @@ const PlansPage: React.FC<PlansPageProps> = ({
       setPaymentStatus('under_review');
     } catch (err) {
       console.error("Erro no processamento do comprovante:", err);
-      setPaymentStatus('under_review');
+      if (uploadedPath) {
+        await supabase.storage.from('receipts').remove([uploadedPath]).catch(() => undefined);
+      }
+      alert(toPublicError(err, 'Erro ao enviar o comprovante. Tente novamente.'));
+      setPaymentStatus('upload_receipt');
     }
   };
 
@@ -172,12 +230,48 @@ const PlansPage: React.FC<PlansPageProps> = ({
       </header>
 
       <div className="lw-plan-body">
+        {!scheduleId && (
+          <div>
+            <h2 className="lw-subtitle mb-3">Grade vinculada à licença</h2>
+            {availableSchedules.length > 0 ? (
+              <select
+                value={selectedScheduleId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedScheduleId(nextId);
+                  const chosen = availableSchedules.find(s => s.id === nextId);
+                  const count = chosen?.classes?.length || 1;
+                  if (count > numClasses) setNumClasses(Math.min(100, count));
+                }}
+                className="h-11 w-full rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-800 outline-none focus:border-primary focus:ring-4 focus:ring-primary/10 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+              >
+                <option value="">Selecione uma grade de horários...</option>
+                {availableSchedules.map(s => (
+                  <option key={s.id} value={s.id}>
+                    {s.institution?.name || 'Horário sem nome'} ({s.classes?.length || 0} turma{(s.classes?.length || 0) === 1 ? '' : 's'})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-200">
+                <p className="font-semibold">Crie uma grade antes de contratar a licença.</p>
+                <p className="mt-1 text-xs opacity-90">A licença fica vinculada a um horário específico da instituição.</p>
+                {onCreateSchedule && (
+                  <button type="button" onClick={onCreateSchedule} className="mt-3 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-white hover:brightness-95">
+                    Criar horário agora
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <div>
           <h2 className="lw-subtitle mb-3">Quantidade de turmas{lockClasses ? ` · ${numClasses}` : ''}</h2>
           <div className="lw-quantities">
             {Array.from({ length: 30 }, (_, i) => i + 1).map(n => {
               const isSelected = numClasses === n;
-              const isDisabled = lockClasses && !isSelected;
+              const isDisabled = lockClasses ? !isSelected : n < minClassesForSchedule;
               return (
                 <button
                   key={n}
@@ -190,6 +284,25 @@ const PlansPage: React.FC<PlansPageProps> = ({
               );
             })}
           </div>
+          {!lockClasses && (
+            <div className="mt-3 flex items-center gap-3 text-xs text-gray-600 dark:text-gray-300">
+              <label htmlFor="custom-classes-count" className="font-semibold">Ou digite a quantidade (até 100):</label>
+              <input
+                id="custom-classes-count"
+                type="number"
+                min={minClassesForSchedule}
+                max={100}
+                value={numClasses}
+                onChange={(e) => {
+                  const raw = parseInt(e.target.value, 10);
+                  if (!Number.isNaN(raw)) {
+                    setNumClasses(Math.max(minClassesForSchedule, Math.min(100, raw)));
+                  }
+                }}
+                className="h-9 w-24 rounded-lg border border-gray-200 bg-white px-2.5 text-sm font-bold text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+              />
+            </div>
+          )}
         </div>
 
         <div>
@@ -225,8 +338,9 @@ const PlansPage: React.FC<PlansPageProps> = ({
             Voltar
           </button>
           <button
-            onClick={() => setStep('SUMMARY')}
-            className="lw-cta"
+            onClick={handleEnterSummary}
+            disabled={!effectiveScheduleId}
+            className="lw-cta disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Continuar
             <span className="material-symbols-outlined text-base group-hover:translate-x-1 transition-transform">arrow_forward</span>
@@ -352,7 +466,7 @@ const PlansPage: React.FC<PlansPageProps> = ({
                 Enviar para Verificação
               </Button>
               <Button
-                variant="outline"
+                variant="secondary"
                 className="w-full border-gray-200 dark:border-gray-700 h-10 text-sm"
                 onClick={() => setPaymentStatus('pending')}
               >
@@ -395,7 +509,7 @@ const PlansPage: React.FC<PlansPageProps> = ({
                     <div className="flex-1 bg-gray-50 dark:bg-gray-950 text-gray-500 dark:text-gray-400 text-[10px] p-2.5 rounded-lg overflow-hidden text-ellipsis whitespace-nowrap font-mono border border-dashed border-gray-200 dark:border-gray-800">
                       {pixPayload}
                     </div>
-                    <Button variant={copied ? 'default' : 'outline'} onClick={handleCopyPix} disabled={!pixPayload} className={`shrink-0 flex items-center justify-center p-0 w-10 h-10 ${copied ? 'bg-green-500 hover:bg-green-600 border-green-500 text-white' : ''}`}>
+                    <Button variant={copied ? 'primary' : 'secondary'} onClick={handleCopyPix} disabled={!pixPayload} className={`shrink-0 flex items-center justify-center p-0 w-10 h-10 ${copied ? 'bg-green-500 hover:bg-green-600 border-green-500 text-white' : ''}`}>
                       <span className="material-symbols-outlined text-sm">{copied ? 'check' : 'content_copy'}</span>
                     </Button>
                   </div>
@@ -408,7 +522,7 @@ const PlansPage: React.FC<PlansPageProps> = ({
                         Já pagou e não atualizou?
                       </p>
                       <Button
-                        variant="default"
+                        variant="primary"
                         className="w-full bg-blue-600 hover:bg-blue-700 text-white shadow-md border-0 h-10 text-xs"
                         onClick={() => setPaymentStatus('upload_receipt')}
                       >
@@ -422,7 +536,7 @@ const PlansPage: React.FC<PlansPageProps> = ({
 
               <div className="w-full pt-4 mt-2">
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   onClick={handleBackToSelection}
                   className="w-full py-3 border-2 border-gray-200 dark:border-gray-800 hover:border-gray-300 dark:hover:border-gray-700 rounded-[14px] font-black text-[10px] uppercase tracking-widest text-gray-600 dark:text-gray-400 transition-all h-auto"
                 >
@@ -454,7 +568,7 @@ const PlansPage: React.FC<PlansPageProps> = ({
         {/* Lado Esquerdo: Resumo */}
         <div className="flex-[1.2] p-8 md:p-12 border-r border-gray-100 dark:border-gray-800">
           <button
-            onClick={() => setStep('SELECTION')}
+            onClick={handleBackToSelection}
             className="flex items-center gap-3 mb-8 cursor-pointer hover:opacity-70 transition-opacity group"
           >
             <span className="material-symbols-outlined text-gray-900 dark:text-gray-100 group-hover:-translate-x-1 transition-transform">arrow_back</span>

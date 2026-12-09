@@ -522,5 +522,31 @@ describe('Pedagogical Grouping Constraints and Max Consecutive Streaks', () => {
             const quiLessons = result.fixedLessons.filter(fl => fl.teacherId === 't_qui');
             expect(quiLessons).toHaveLength(24);
         });
+
+        it('treats "Não Especificado" in detailed/teacher groupings as unset and falls back to generalGrouping', async () => {
+            const setupData: any = {
+                classes: [
+                    { id: 'c1', name: '1º A', lessonsPerSubject: { s1: 2 } }
+                ],
+                teachers: [
+                    { id: 't1', name: 'Ana', subjects: ['s1'], classAssignments: { s1: { c1: 'OBRIGATORIAMENTE' } } }
+                ],
+                subjects: [
+                    { id: 's1', name: 'Artes' }
+                ],
+                assignmentGroupings: { 't1|c1|s1': 'Não Especificado' },
+                teacherGroupings: { 't1': 'Não Especificado' },
+                generalGrouping: 'No máximo 1 aula por dia',
+                weekConfig: {
+                    activeDays: ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta'],
+                    lessonsPerDayGlobal: 5
+                }
+            };
+
+            const result = await runGeneratorEngine(setupData);
+            expect(result.failures).toHaveLength(0);
+            expect(result.fixedLessons).toHaveLength(2);
+            expect(new Set(result.fixedLessons.map(l => l.day)).size).toBe(2);
+        });
     });
 });

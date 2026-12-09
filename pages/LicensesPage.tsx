@@ -2,16 +2,19 @@ import React, { useState } from 'react';
 import { LicenseSelection } from '../components/licenses/LicenseSelection';
 import PlansPage from './PlansPage';
 import { BudgetRequest } from '../components/licenses/BudgetRequest';
+import { SetupData } from '../types';
 
 interface LicensesPageProps {
   onBack: () => void;
   onStartTestMode: () => void;
   scheduleId?: string;
+  schedules?: SetupData[];
+  onCreateSchedule?: () => void;
 }
 
 type LicenseView = 'selection' | 'purchase' | 'budget';
 
-export const LicensesPage: React.FC<LicensesPageProps> = ({ onBack, onStartTestMode, scheduleId }) => {
+export const LicensesPage: React.FC<LicensesPageProps> = ({ onBack, onStartTestMode, scheduleId, schedules, onCreateSchedule }) => {
   const [view, setView] = useState<LicenseView>('selection');
 
   const handleBackToSelection = () => setView('selection');
@@ -30,6 +33,8 @@ export const LicensesPage: React.FC<LicensesPageProps> = ({ onBack, onStartTestM
       {view === 'purchase' && (
         <PlansPage
           scheduleId={scheduleId}
+          schedules={schedules}
+          onCreateSchedule={onCreateSchedule}
           onBackToStart={handleBackToSelection}
         />
       )}

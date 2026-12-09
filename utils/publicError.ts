@@ -21,6 +21,11 @@ const SAFE_EXACT = new Set([
     'Envie o anexo em PNG, JPG, WEBP ou PDF.',
     'O anexo precisa ter no máximo 5 MB.',
     'Apenas o status de leitura da notificação pode ser atualizado.',
+    'A grade (schedule_id) é obrigatória para solicitar licença.',
+    'Há pedidos pendentes demais. Aguarde a análise ou cancele um pedido antigo.',
+    'O comprovante de pagamento é obrigatório.',
+    'Data de validade inválida ou no passado.',
+    'Licença não encontrada.',
 ]);
 
 const SAFE_PREFIXES: { prefix: string; message: string }[] = [

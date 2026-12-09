@@ -65,9 +65,22 @@ export const safeInstitutionLogo = (value: string | null | undefined) => {
     return SAFE_LOGO.test(value) ? value : null;
 };
 
+const configuredSupabaseHost = (() => {
+    const rawUrl = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SUPABASE_URL;
+    if (!rawUrl || rawUrl.includes('placeholder')) return null;
+    try {
+        return new URL(rawUrl).hostname.toLowerCase();
+    } catch {
+        return null;
+    }
+})();
+
 export const isSupabaseStorageHost = (url: string) => {
     try {
         const host = new URL(url).hostname.toLowerCase();
+        if (configuredSupabaseHost) {
+            return host === configuredSupabaseHost;
+        }
         return host === 'supabase.co' || host.endsWith('.supabase.co');
     } catch {
         return false;

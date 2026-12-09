@@ -2,7 +2,8 @@
 import React, { useState, useMemo } from 'react';
 import { Modal } from '../ui/Modal';
 import { SetupData } from '../../types';
-import { GROUPING_OPTIONS_2_LESSONS, GROUPING_OPTIONS_3_LESSONS, GROUPING_OPTIONS_4_LESSONS, GROUPING_OPTIONS_5_LESSONS, GROUPING_OPTIONS_10_LESSONS } from '../../constants';
+import { GENERAL_GROUPING_OPTIONS, GROUPING_OPTIONS_2_LESSONS, GROUPING_OPTIONS_3_LESSONS, GROUPING_OPTIONS_4_LESSONS, GROUPING_OPTIONS_5_LESSONS, GROUPING_OPTIONS_10_LESSONS } from '../../constants';
+import { normalizeGrouping } from '../../utils/scheduleUtils';
 
 interface DetailedGroupingManagerProps {
     isOpen: boolean;
@@ -61,13 +62,19 @@ export const DetailedGroupingManager: React.FC<DetailedGroupingManagerProps> = (
     }, [assignments, filters]);
 
     const handleUpdateGrouping = (key: string, grouping: string) => {
-        setData(prev => ({
-            ...prev,
-            assignmentGroupings: {
-                ...(prev.assignmentGroupings || {}),
-                [key]: grouping
+        const normalized = normalizeGrouping(grouping);
+        setData(prev => {
+            const next = { ...(prev.assignmentGroupings || {}) };
+            if (!normalized) {
+                delete next[key];
+            } else {
+                next[key] = normalized;
             }
-        }));
+            return {
+                ...prev,
+                assignmentGroupings: next
+            };
+        });
     };
 
     const clearFilters = () => {
@@ -157,14 +164,13 @@ export const DetailedGroupingManager: React.FC<DetailedGroupingManagerProps> = (
                     </div>
 
                     {filteredAssignments.map((a) => {
-                        const defaultGrouping = (a.lessons === 1 || a.lessons === 2) ? 'No máximo 1 aula por dia' : 'Não Especificado';
-                        const grouping = data.assignmentGroupings?.[a.key] || defaultGrouping;
+                        const grouping = normalizeGrouping(data.assignmentGroupings?.[a.key]) || 'Não Especificado';
                         const options = a.lessons === 2 ? GROUPING_OPTIONS_2_LESSONS
                             : a.lessons === 3 ? GROUPING_OPTIONS_3_LESSONS
                                 : a.lessons === 4 ? GROUPING_OPTIONS_4_LESSONS
                                     : a.lessons === 5 ? GROUPING_OPTIONS_5_LESSONS
                                         : a.lessons === 10 ? GROUPING_OPTIONS_10_LESSONS
-                                            : ['Não Especificado'];
+                                            : GENERAL_GROUPING_OPTIONS;
 
                         return (
                             <div

@@ -156,8 +156,8 @@ export const adminLicenseService = {
     },
 
     /**
-     * Rejeita uma licença via UPDATE direto (não há RPC de rejeição dedicada).
-     * Limpa a data de validade e atualiza o status.
+     * Rejeita uma licença via RPC segura `reject_license_rpc`.
+     * Limpa a data de validade, atualiza o status e revoga a solução.
      */
     async rejectLicense(licenseId: string): Promise<void> {
         try {
@@ -199,17 +199,14 @@ export const adminLicenseService = {
     },
 
     /**
-     * Get pending licenses count for badge
+     * Get pending licenses count for badge via RPC (inclui Aguardando e under_review)
      */
     async getPendingCount(): Promise<number> {
         try {
-            const { count, error } = await supabase
-                .from('licenses')
-                .select('*', { count: 'exact', head: true })
-                .eq('payment_status', 'Aguardando');
+            const { data, error } = await supabase.rpc('get_pending_licenses_count_rpc');
 
             if (error) throw error;
-            return count || 0;
+            return typeof data === 'number' ? data : 0;
         } catch (err) {
             console.error("Error fetching pending count:", err);
             return 0;

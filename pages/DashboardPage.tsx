@@ -18,6 +18,7 @@ interface DashboardPageProps {
   onDuplicateSchedule: (schedule: SetupData) => void;
   onViewSolutions: (schedule: SetupData) => void;
   activeLicenseStatus: string;
+  isAdmin?: boolean;
   onRefreshSchedules?: () => void;
 }
 
@@ -31,6 +32,7 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
   onDuplicateSchedule,
   onViewSolutions,
   activeLicenseStatus,
+  isAdmin,
   onRefreshSchedules
 }) => {
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
@@ -115,6 +117,7 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
               onDuplicate={onDuplicateSchedule}
               onViewSolutions={onViewSolutions}
               activeLicenseStatus={activeLicenseStatus}
+              isAdmin={isAdmin}
             />
           ) : (
             <div className="hd-empty">

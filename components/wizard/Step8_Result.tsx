@@ -7,6 +7,7 @@ interface Step8ResultProps {
     setData: React.Dispatch<React.SetStateAction<SetupData>>;
     onReprocess: () => void;
     activeLicenseStatus?: string;
+    isAdmin?: boolean;
     onLicenseNeeded?: () => void;
 }
 
@@ -15,6 +16,7 @@ export const Step8Result: React.FC<Step8ResultProps> = ({
     setData,
     onReprocess,
     activeLicenseStatus,
+    isAdmin,
     onLicenseNeeded
 }) => {
     return (
@@ -23,6 +25,7 @@ export const Step8Result: React.FC<Step8ResultProps> = ({
             setData={setData}
             onReprocess={onReprocess}
             activeLicenseStatus={activeLicenseStatus}
+            isAdmin={isAdmin}
             onLicenseNeeded={onLicenseNeeded}
             isStandalonePage={false}
         />

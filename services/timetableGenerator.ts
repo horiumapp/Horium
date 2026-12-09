@@ -38,15 +38,25 @@ export const generateTimetable = async (
 
     // Se suportar Web Workers no navegador, executa em thread separada
     if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
+        let worker: Worker | null = null;
         try {
+            worker = new Worker(new URL('./timetableWorker.ts', import.meta.url), { type: 'module' });
+        } catch (workerInitErr) {
+            if (isGeneratorAbortError(workerInitErr)) {
+                throw workerInitErr;
+            }
+            console.warn('Could not start Web Worker, using main thread fallback:', workerInitErr);
+        }
+
+        if (worker) {
+            const activeWorker = worker;
             return await new Promise<GenerateTimetableResult>((resolve, reject) => {
                 let isResolved = false;
-                const worker = new Worker(new URL('./timetableWorker.ts', import.meta.url), { type: 'module' });
 
                 const cleanup = () => {
                     signal?.removeEventListener('abort', onAbort);
                     clearTimeout(timeoutId);
-                    try { worker.terminate(); } catch { /* already dead */ }
+                    try { activeWorker.terminate(); } catch { /* already dead */ }
                 };
 
                 const finish = (fn: () => void) => {
@@ -69,7 +79,7 @@ export const generateTimetable = async (
 
                 signal?.addEventListener('abort', onAbort, { once: true });
 
-                worker.onmessage = (e: MessageEvent) => {
+                activeWorker.onmessage = (e: MessageEvent) => {
                     if (isResolved) return;
                     const msg = e.data;
                     if (msg.type === 'PROGRESS') {
@@ -85,21 +95,20 @@ export const generateTimetable = async (
                     }
                 };
 
-                worker.onerror = (err) => {
+                activeWorker.onerror = (err) => {
                     finish(() => {
                         console.error('Worker error:', err);
                         reject(new Error('Falha no worker de processamento do horário.'));
                     });
                 };
 
-                throwIfAborted();
-                worker.postMessage({ setupData: normalizedData, previousLessons: options?.previousLessons });
+                try {
+                    throwIfAborted();
+                    activeWorker.postMessage({ setupData: normalizedData, previousLessons: options?.previousLessons });
+                } catch (postErr) {
+                    finish(() => reject(postErr));
+                }
             });
-        } catch (workerInitErr) {
-            if (isGeneratorAbortError(workerInitErr)) {
-                throw workerInitErr;
-            }
-            console.warn('Could not start Web Worker, using main thread fallback:', workerInitErr);
         }
     }
 

@@ -1,5 +1,11 @@
 import { SetupData, TimeSlot, DaySchedule } from '../types';
 
+export const normalizeGrouping = (value?: string): string | undefined => {
+    const trimmed = value?.trim();
+    if (!trimmed || trimmed.toLowerCase() === 'não especificado') return undefined;
+    return trimmed;
+};
+
 export const formatTime = (totalMinutes: number): string => {
     const h = Math.floor(totalMinutes / 60) % 24;
     const m = totalMinutes % 60;

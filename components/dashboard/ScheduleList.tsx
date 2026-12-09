@@ -9,6 +9,7 @@ interface ScheduleListProps {
   onDuplicate: (schedule: SetupData) => void;
   onViewSolutions: (schedule: SetupData) => void;
   activeLicenseStatus?: string;
+  isAdmin?: boolean;
 }
 
 function timestamp(value?: string) {
@@ -24,13 +25,14 @@ function Icon({name}: {name: string}) {
   return <span aria-hidden="true" className="material-symbols-outlined">{name}</span>;
 }
 
-export function ScheduleList({ schedules, onEdit, onDelete, onDuplicate, onViewSolutions, activeLicenseStatus }: ScheduleListProps) {
+export function ScheduleList({ schedules, onEdit, onDelete, onDuplicate, onViewSolutions, activeLicenseStatus, isAdmin }: ScheduleListProps) {
   const recent = [...schedules].sort((a, b) => lastActivity(b) - lastActivity(a));
   return <div className="hd-plans">{recent.map((schedule, index) => {
     const name = schedule.institution?.name || 'Instituição sem nome';
     const logo = safeInstitutionLogo(schedule.institution?.logo);
-    const licensed = !!schedule.isLicensed || activeLicenseStatus === 'Aprovado';
-    const pending = [schedule.licenseStatus, activeLicenseStatus].some(s => s === 'Aguardando' || s === 'under_review');
+    const licensed = Boolean(schedule.isLicensed || isAdmin);
+    const pending = schedule.licenseStatus === 'Aguardando' || schedule.licenseStatus === 'under_review' ||
+      (!schedule.licenseStatus && (activeLicenseStatus === 'Aguardando' || activeLicenseStatus === 'under_review'));
     const date = timestamp(schedule.createdAt);
     const meta = [
       schedule.institution?.year && `Ano letivo ${schedule.institution.year}`,

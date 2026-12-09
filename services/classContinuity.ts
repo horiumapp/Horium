@@ -1,6 +1,7 @@
 import type { FixedLesson, SetupData } from '../types';
 import type { GroupingRule } from './timetableWorker';
 import { throwIfGeneratorAborted } from './generatorAbort';
+import { normalizeGrouping } from '../utils/scheduleUtils';
 
 type RuleFor = (teacher: string, classroom: string, subject: string) => GroupingRule;
 type Demand = Pick<FixedLesson, 'teacherId' | 'classId' | 'subjectId'>;
@@ -216,7 +217,12 @@ function solveRooms(ctx: Context, board: FixedLesson[], ids: string[], target: s
             const l = u.lesson!;
             if (!subjectMasks.has(l.subjectId)) subjectMasks.set(l.subjectId, zeros());
             u.sharedSubject = subjectMasks.get(l.subjectId);
-            const raw = (data.assignmentGroupings?.[`${pairKey(l)}|${l.subjectId}`] || data.teacherGroupings?.[l.teacherId] || data.generalGrouping || '').toLowerCase();
+            const raw = (
+                normalizeGrouping(data.assignmentGroupings?.[`${pairKey(l)}|${l.subjectId}`]) ||
+                normalizeGrouping(data.teacherGroupings?.[l.teacherId]) ||
+                normalizeGrouping(data.generalGrouping) ||
+                ''
+            ).toLowerCase();
             const partition = raw.match(/\b(\d+(?:-\d+)+)\b/)?.[1].split('-').map(Number);
             const doubles = u.rule.requireDouble;
             const shape = doubles && u.remaining % 2 === 0 ? Array<number>(u.remaining / 2).fill(2) : partition;

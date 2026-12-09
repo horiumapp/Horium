@@ -8,6 +8,7 @@ interface TimetableResultProps {
   onReprocess: () => void;
   onLicenseNeeded?: () => void;
   activeLicenseStatus?: string;
+  isAdmin?: boolean;
 }
 
 const TimetableResult: React.FC<TimetableResultProps> = ({
@@ -15,7 +16,8 @@ const TimetableResult: React.FC<TimetableResultProps> = ({
   setData,
   onReprocess,
   onLicenseNeeded,
-  activeLicenseStatus
+  activeLicenseStatus,
+  isAdmin
 }) => {
   return (
     <div className="tt-page min-w-0 flex-1 px-2 sm:px-5">
@@ -25,6 +27,7 @@ const TimetableResult: React.FC<TimetableResultProps> = ({
         onReprocess={onReprocess}
         onLicenseNeeded={onLicenseNeeded}
         activeLicenseStatus={activeLicenseStatus}
+        isAdmin={isAdmin}
         isStandalonePage={true}
       />
     </div>

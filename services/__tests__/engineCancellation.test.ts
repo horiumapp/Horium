@@ -260,4 +260,34 @@ describe('engine cancellation', () => {
       globalThis.Worker = OriginalWorker;
     }
   });
+
+  it('11. erro no Web Worker rejeita sem reexecutar fallback na main thread', async () => {
+    const OriginalWorker = globalThis.Worker;
+    const OriginalWindow = (globalThis as { window?: unknown }).window;
+    let terminated = false;
+
+    class FakeErrorWorker {
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      onerror: ((e: Event) => void) | null = null;
+      postMessage() {
+        setTimeout(() => {
+          this.onmessage?.({ data: { type: 'ERROR', error: 'Falha simulada no worker' } } as MessageEvent);
+        }, 5);
+      }
+      terminate() {
+        terminated = true;
+      }
+    }
+
+    (globalThis as { window?: unknown }).window = globalThis;
+    (globalThis as { Worker?: typeof Worker }).Worker = FakeErrorWorker as unknown as typeof Worker;
+
+    try {
+      await expect(generateTimetable(heavySetup())).rejects.toThrow('Falha simulada no worker');
+      expect(terminated).toBe(true);
+    } finally {
+      globalThis.Worker = OriginalWorker;
+      (globalThis as { window?: unknown }).window = OriginalWindow;
+    }
+  });
 });

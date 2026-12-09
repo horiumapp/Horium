@@ -171,6 +171,7 @@ describe('scheduleService - Paywall e Segregação de fixedLessons', () => {
 
         const update = vi.fn().mockReturnThis();
         const eq = vi.fn().mockReturnThis();
+        const is = vi.fn().mockReturnThis();
         const select = vi.fn().mockReturnThis();
         const single = vi.fn().mockResolvedValue({
             data: { data: { institution: inputData.institution }, version: 1 },
@@ -189,7 +190,7 @@ describe('scheduleService - Paywall e Segregação de fixedLessons', () => {
 
         mockFrom.mockImplementation((table: string) => {
             if (table === 'schedules') {
-                return { update, eq, select, single, maybeSingle };
+                return { update, eq, is, select, single, maybeSingle };
             }
             return {};
         });
@@ -236,6 +237,7 @@ describe('scheduleService - Paywall e Segregação de fixedLessons', () => {
 
         const update = vi.fn().mockReturnThis();
         const eq = vi.fn().mockReturnThis();
+        const is = vi.fn().mockReturnThis();
         const select = vi.fn().mockReturnThis();
         const single = vi.fn().mockResolvedValue({
             data: {
@@ -261,7 +263,7 @@ describe('scheduleService - Paywall e Segregação de fixedLessons', () => {
 
         mockFrom.mockImplementation((table: string) => {
             if (table === 'schedules') {
-                return { update, eq, select, single, maybeSingle };
+                return { update, eq, is, select, single, maybeSingle };
             }
             return {};
         });
@@ -301,6 +303,7 @@ describe('scheduleService - Paywall e Segregação de fixedLessons', () => {
         const chain = {
             update: vi.fn().mockReturnThis(),
             eq: vi.fn().mockReturnThis(),
+            is: vi.fn().mockReturnThis(),
             select: vi.fn().mockReturnThis(),
             single: vi.fn().mockResolvedValue({
                 data: { version: 5, data: { institution: {} } },
