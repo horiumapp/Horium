@@ -249,4 +249,167 @@ describe('Soft constraints (qualidade sem quebrar hard)', () => {
     expect(slots[1] - slots[0]).toBeLessThanOrEqual(2);
     assertNoDoubleBooking(result.fixedLessons);
   });
+
+  it('aproxima a mesma turma mesmo com o tempo livre ocupado por outra turma do professor', async () => {
+    const only = ['Segunda'];
+    const slots = [0, 1, 2, 3, 4, 5, 6].map(i => ({
+      id: `Segunda-${i}`,
+      start: `${7 + i}:00`,
+      end: `${8 + i}:00`,
+      type: 'AULA' as const,
+    }));
+    const filler = (id: string, name: string, subjectId: string, classId: string, lessons: number) => ({
+      id,
+      name,
+      department: '',
+      subjects: [subjectId],
+      shifts: ['Integral'],
+      classAssignments: { [subjectId]: { [classId]: 'OBRIGATORIAMENTE' } },
+      lessons,
+    });
+    const result = await runGeneratorEngine(makeSetup({
+      weekConfig: {
+        activeDays: only,
+        startHour: 7,
+        startMinute: 0,
+        durationMinute: 50,
+        lessonsPerDayGlobal: 7,
+        intervals: [],
+      },
+      schedule: [{ day: 'Segunda', slots }],
+      subjects: [
+        { id: 'bio', name: 'Biologia', shortName: 'BIO', color: '#0d9488', category: 'Natureza' },
+        { id: 'cien', name: 'Ciências', shortName: 'CIEN', color: '#d97706', category: 'Natureza' },
+        { id: 'mat', name: 'Matemática', shortName: 'MAT', color: '#1259bd', category: 'Exatas' },
+        { id: 'hist', name: 'História', shortName: 'HIS', color: '#b45309', category: 'Humanas' },
+        { id: 'geo', name: 'Geografia', shortName: 'GEO', color: '#0369a1', category: 'Humanas' },
+        { id: 'art', name: 'Arte', shortName: 'ART', color: '#7c3aed', category: 'Linguagens' },
+      ],
+      classes: [
+        { id: 'a', name: '3º 05', students: 30, room: '1', subjects: ['bio', 'cien', 'mat'], lessonsPerSubject: { bio: 1, cien: 1, mat: 5 } },
+        { id: 'b', name: '3º 04', students: 30, room: '2', subjects: ['bio', 'hist'], lessonsPerSubject: { bio: 1, hist: 6 } },
+        { id: 'c', name: '3º 07', students: 30, room: '3', subjects: ['bio', 'cien', 'geo'], lessonsPerSubject: { bio: 1, cien: 1, geo: 5 } },
+        { id: 'd', name: '3º 08', students: 30, room: '4', subjects: ['bio', 'art'], lessonsPerSubject: { bio: 1, art: 6 } },
+      ],
+      teachers: [
+        {
+          id: 't',
+          name: 'Adriano',
+          department: '',
+          subjects: ['bio', 'cien'],
+          shifts: ['Integral'],
+          classAssignments: {
+            bio: { a: 'OBRIGATORIAMENTE', b: 'OBRIGATORIAMENTE', c: 'OBRIGATORIAMENTE', d: 'OBRIGATORIAMENTE' },
+            cien: { a: 'OBRIGATORIAMENTE', c: 'OBRIGATORIAMENTE' },
+          },
+        },
+        filler('xa', 'Helena', 'mat', 'a', 5),
+        filler('xb', 'Ivo', 'hist', 'b', 6),
+        filler('xc', 'Lina', 'geo', 'c', 5),
+        filler('xd', 'Otto', 'art', 'd', 6),
+      ],
+      generalGrouping: 'Agrupar no máximo 2 aulas por dia SEGUIDAS',
+    }));
+
+    expect(result.failures).toHaveLength(0);
+    for (const classId of ['a', 'c']) {
+      const placed = result.fixedLessons
+        .filter(lesson => lesson.teacherId === 't' && lesson.classId === classId)
+        .map(lesson => lesson.slotIndex)
+        .sort((a, b) => a - b);
+      expect(placed).toHaveLength(2);
+      expect(placed[1] - placed[0]).toBeLessThanOrEqual(2);
+    }
+    assertNoDoubleBooking(result.fixedLessons);
+  });
+
+  it('não usa o tempo indisponível e ainda aproxima a turma', async () => {
+    const only = ['Segunda'];
+    const slots = [0, 1, 2, 3, 4, 5, 6].map(i => ({
+      id: `Segunda-${i}`,
+      start: `${7 + i}:00`,
+      end: `${8 + i}:00`,
+      type: 'AULA' as const,
+    }));
+    for (let attempt = 0; attempt < 6; attempt++) {
+    const result = await runGeneratorEngine(makeSetup({
+      weekConfig: {
+        activeDays: only,
+        startHour: 7,
+        startMinute: 0,
+        durationMinute: 50,
+        lessonsPerDayGlobal: 7,
+        intervals: [],
+      },
+      schedule: [{ day: 'Segunda', slots }],
+      subjects: [
+        { id: 'bio', name: 'Biologia', shortName: 'BIO', color: '#0d9488', category: 'Natureza' },
+        { id: 'cien', name: 'Ciências', shortName: 'CIEN', color: '#d97706', category: 'Natureza' },
+        { id: 'mat', name: 'Matemática', shortName: 'MAT', color: '#1259bd', category: 'Exatas' },
+      ],
+      classes: [
+        { id: 'a', name: '3º 05', students: 30, room: '1', subjects: ['bio', 'cien', 'mat'], lessonsPerSubject: { bio: 1, cien: 1, mat: 5 } },
+        { id: 'b', name: '3º 04', students: 30, room: '2', subjects: ['bio', 'mat'], lessonsPerSubject: { bio: 1, mat: 6 } },
+        { id: 'c', name: '3º 07', students: 30, room: '3', subjects: ['bio', 'cien', 'mat'], lessonsPerSubject: { bio: 1, cien: 1, mat: 5 } },
+      ],
+      teachers: [
+        {
+          id: 't',
+          name: 'Adriano',
+          department: '',
+          subjects: ['bio', 'cien'],
+          shifts: ['Integral'],
+          availability: { '0-3': 'ND' },
+          classAssignments: {
+            bio: { a: 'OBRIGATORIAMENTE', b: 'OBRIGATORIAMENTE', c: 'OBRIGATORIAMENTE' },
+            cien: { a: 'OBRIGATORIAMENTE', c: 'OBRIGATORIAMENTE' },
+          },
+        },
+        {
+          id: 'xa',
+          name: 'Helena',
+          department: '',
+          subjects: ['mat'],
+          shifts: ['Integral'],
+          classAssignments: { mat: { a: 'OBRIGATORIAMENTE' } },
+        },
+        {
+          id: 'xb',
+          name: 'Ivo',
+          department: '',
+          subjects: ['mat'],
+          shifts: ['Integral'],
+          classAssignments: { mat: { b: 'OBRIGATORIAMENTE' } },
+        },
+        {
+          id: 'xc',
+          name: 'Lina',
+          department: '',
+          subjects: ['mat'],
+          shifts: ['Integral'],
+          classAssignments: { mat: { c: 'OBRIGATORIAMENTE' } },
+        },
+      ],
+      generalGrouping: 'Agrupar no máximo 2 aulas por dia SEGUIDAS',
+      assignmentGroupings: {
+        't|a|bio': 'No máximo 1 aula por dia',
+        't|c|bio': 'No máximo 1 aula por dia',
+        't|a|cien': '(Agrupar Parcial 2-1 SEGUIDAS) 2 aulas JUNTAS em um dia e 1 aula sozinha em outro dia',
+        't|c|cien': '(Agrupar Parcial 2-1 SEGUIDAS) 2 aulas JUNTAS em um dia e 1 aula sozinha em outro dia',
+      },
+    }));
+
+    expect(result.failures).toHaveLength(0);
+    for (const classId of ['a', 'c']) {
+      const placed = result.fixedLessons
+        .filter(lesson => lesson.teacherId === 't' && lesson.classId === classId)
+        .map(lesson => lesson.slotIndex)
+        .sort((left, right) => left - right);
+      expect(placed).toHaveLength(2);
+      expect(placed).not.toContain(3);
+      expect(placed[1] - placed[0]).toBeLessThanOrEqual(2);
+    }
+    assertNoDoubleBooking(result.fixedLessons);
+    }
+  });
 });

@@ -448,11 +448,8 @@ export async function runGeneratorEngine(
                 lessons.sort((a, b) => a.slotIndex - b.slotIndex);
                 for (let i = 1; i < lessons.length; i++) {
                     const gap = lessons[i].slotIndex - lessons[i - 1].slotIndex - 1;
-                if (gap > 0) {
-                    // Voltar muito depois na mesma turma (2º tempo e 6º, por exemplo)
-                    // pesa mais do que uma janela comum. Um tempo de intervalo ainda é aceitável.
-                    score -= gap >= 2 ? gap * 12000 : 1500;
-                }
+                if (gap >= 2) score -= gap * gap * 12000;
+                else if (gap === 1) score -= 1500;
                 }
             }
         });
@@ -878,6 +875,19 @@ export async function runGeneratorEngine(
                 maxStreak: packedClass ? minDaily : asg.rule.maxConsecutive
             });
         }
+        // BIO no máximo 1 por dia não impede a CIÊNCIAS da mesma turma no mesmo dia.
+        // O limite de cada disciplina continua valendo para ela. Juntas, vale o maior limite.
+        const teacherClassWide = new Map<string, { maxDaily: number; maxStreak: number }>();
+        for (const [key, limit] of tcLimits) {
+            const parts = key.split('|');
+            const wideKey = `${parts[0]}|${parts[1]}`;
+            const prev = teacherClassWide.get(wideKey);
+            if (!prev) teacherClassWide.set(wideKey, { maxDaily: limit.maxDaily, maxStreak: limit.maxStreak });
+            else {
+                prev.maxDaily = Math.max(prev.maxDaily, limit.maxDaily);
+                prev.maxStreak = Math.max(prev.maxStreak, limit.maxStreak);
+            }
+        }
 
         const respectsGrouping = (
             teacherId: string,
@@ -900,7 +910,10 @@ export async function runGeneratorEngine(
             const teacherStreak = getMaxConsecutiveStreak(teacherSlots);
             if (subjectSlots.length > rule.maxDaily || subjectStreak > rule.maxConsecutive) return false;
             if (!rule.allowConsecutive && subjectStreak > 1) return false;
-            if (tc) {
+            const wide = teacherClassWide.get(`${teacherId}|${classId}`);
+            if (wide) {
+                if (teacherSlots.length > wide.maxDaily || teacherStreak > wide.maxStreak) return false;
+            } else if (tc) {
                 if (teacherSlots.length > tc.maxDaily || teacherStreak > tc.maxStreak) return false;
             } else if (teacherStreak > rule.maxConsecutive) {
                 return false;
@@ -985,10 +998,10 @@ export async function runGeneratorEngine(
             const streak = maxStreakFromMask(sMask, slotsPerDay);
             if (streak > rule.maxConsecutive) return false;
             if (!rule.allowConsecutive && streak > 1) return false;
-            const tcLim = tcLimits.get(`${teacherId}|${classId}|${subjectId}`);
-            if (tcLim) {
-                if (popcount(tcMask) > tcLim.maxDaily) return false;
-                if (maxStreakFromMask(tcMask, slotsPerDay) > tcLim.maxStreak) return false;
+            const wide = teacherClassWide.get(`${teacherId}|${classId}`);
+            if (wide) {
+                if (popcount(tcMask) > wide.maxDaily) return false;
+                if (maxStreakFromMask(tcMask, slotsPerDay) > wide.maxStreak) return false;
             }
             return true;
         };
@@ -2540,26 +2553,108 @@ export async function runGeneratorEngine(
                     lessons.sort((a, b) => a.slotIndex - b.slotIndex);
                     for (let index = 1; index < lessons.length; index++) {
                         const gap = lessons[index].slotIndex - lessons[index - 1].slotIndex - 1;
-                        if (gap >= 2) cost += gap * 4;
+                        if (gap >= 2) cost += gap * gap * 5;
                         else if (gap === 1) cost += 1;
                     }
                 }
                 return cost;
             };
-            const canOccupy = (lesson: FixedLesson, slot: number, ignore: FixedLesson[]) => {
+            const isPinned = (lesson: FixedLesson) => pinnedSlots.has(`${lesson.classId}|${lesson.day}|${lesson.slotIndex}`);
+            const classAt = (classId: string, day: string, slot: number) => {
+                const di = dayIndex.get(day);
+                const ci = classIdx.get(classId);
+                if (di === undefined || ci === undefined) return undefined;
+                return classOcc[cPos(ci, di, slot)];
+            };
+            const teacherAt = (teacherId: string, day: string, slot: number) => {
+                const di = dayIndex.get(day);
+                const ti = teacherIdx.get(teacherId);
+                if (di === undefined || ti === undefined) return undefined;
+                return teacherOcc[tPos(ti, di, slot)];
+            };
+            const allowed = (lesson: FixedLesson, slot: number) => {
                 const di = dayIndex.get(lesson.day);
                 const ci = classIdx.get(lesson.classId);
                 const ti = teacherIdx.get(lesson.teacherId);
-                if (di === undefined || ci === undefined || ti === undefined || slot < 0 || slot >= slotsPerDay) return false;
-                if ((classNd[cOff(ci, di)] & (1 << slot)) || (teacherNd[tOff(ti, di)] & (1 << slot))) return false;
-                const classHit = classOcc[cPos(ci, di, slot)];
-                if (classHit && !ignore.includes(classHit)) return false;
-                const teacherHit = teacherOcc[tPos(ti, di, slot)];
-                if (teacherHit && !ignore.includes(teacherHit)) return false;
-                return respectsGrouping(lesson.teacherId, lesson.classId, lesson.subjectId, lesson.day, slot, ignore);
+                if (di === undefined || ci === undefined || ti === undefined) return false;
+                const bit = 1 << slot;
+                return !(classNd[cOff(ci, di)] & bit) && !(teacherNd[tOff(ti, di)] & bit);
             };
-            const isPinned = (lesson: FixedLesson) => pinnedSlots.has(`${lesson.classId}|${lesson.day}|${lesson.slotIndex}`);
-            for (let pass = 0; pass < 8; pass++) {
+            const commitMoves = (moves: { lesson: FixedLesson; slot: number }[], before: number) => {
+                if (moves.length === 0 || moves.some(move => isPinned(move.lesson))) return false;
+                const snapshot = moves.map(move => move.lesson.slotIndex);
+                for (const move of moves) removeLesson(move.lesson);
+                for (const move of moves) move.lesson.slotIndex = move.slot;
+                for (const move of moves) placeLesson(move.lesson);
+                const sane = moves.every(move => {
+                    const di = dayIndex.get(move.lesson.day);
+                    const ci = classIdx.get(move.lesson.classId);
+                    const ti = teacherIdx.get(move.lesson.teacherId);
+                    if (di === undefined || ci === undefined || ti === undefined) return false;
+                    return classOcc[cPos(ci, di, move.lesson.slotIndex)] === move.lesson
+                        && teacherOcc[tPos(ti, di, move.lesson.slotIndex)] === move.lesson;
+                });
+                const grouped = sane && moves.every(move => respectsGrouping(
+                    move.lesson.teacherId,
+                    move.lesson.classId,
+                    move.lesson.subjectId,
+                    move.lesson.day,
+                    move.lesson.slotIndex,
+                    [move.lesson]
+                ));
+                if (sane && grouped && sameClassSpread() < before) return true;
+                for (const move of moves) removeLesson(move.lesson);
+                moves.forEach((move, index) => { move.lesson.slotIndex = snapshot[index]; });
+                for (const move of moves) placeLesson(move.lesson);
+                return false;
+            };
+            const planInto = (
+                lesson: FixedLesson,
+                slot: number,
+                locked: Map<FixedLesson, number>
+            ): Map<FixedLesson, number> | null => {
+                const already = locked.get(lesson);
+                if (already !== undefined) return already === slot ? locked : null;
+                if (locked.size >= 8 || isPinned(lesson) || !allowed(lesson, slot)) return null;
+                const next = new Map(locked);
+                next.set(lesson, slot);
+                for (const [other, otherSlot] of next) {
+                    if (other !== lesson && otherSlot === slot && (other.classId === lesson.classId || other.teacherId === lesson.teacherId)) {
+                        return null;
+                    }
+                }
+                const conflicts: FixedLesson[] = [];
+                const classMate = classAt(lesson.classId, lesson.day, slot);
+                const teacherMate = teacherAt(lesson.teacherId, lesson.day, slot);
+                if (classMate && classMate !== lesson && !next.has(classMate)) conflicts.push(classMate);
+                if (teacherMate && teacherMate !== lesson && teacherMate !== classMate && !next.has(teacherMate)) conflicts.push(teacherMate);
+                let plan = next;
+                for (const conflict of conflicts) {
+                    const placed = planInto(conflict, lesson.slotIndex, plan);
+                    if (!placed) return null;
+                    plan = placed;
+                }
+                return plan;
+            };
+            const tryPull = (mover: FixedLesson, anchor: FixedLesson, before: number) => {
+                if (isPinned(mover)) return false;
+                const oldDistance = Math.abs(mover.slotIndex - anchor.slotIndex);
+                const candidates: number[] = [];
+                for (let slot = 0; slot < slotsPerDay; slot++) {
+                    if (slot !== mover.slotIndex && Math.abs(slot - anchor.slotIndex) < oldDistance) candidates.push(slot);
+                }
+                candidates.sort((a, b) => Math.abs(a - anchor.slotIndex) - Math.abs(b - anchor.slotIndex));
+                for (const slot of candidates) {
+                    const plan = planInto(mover, slot, new Map());
+                    if (!plan) continue;
+                    const moves = [...plan.entries()]
+                        .filter(([lesson, nextSlot]) => lesson.slotIndex !== nextSlot)
+                        .map(([lesson, nextSlot]) => ({ lesson, slot: nextSlot }));
+                    if (commitMoves(moves, before)) return true;
+                }
+                return false;
+            };
+            for (let pass = 0; pass < 40; pass++) {
                 const groups = new Map<string, FixedLesson[]>();
                 for (const lesson of currentFixed) {
                     if (lesson.slotIndex < 0) continue;
@@ -2575,55 +2670,9 @@ export async function runGeneratorEngine(
                     for (let index = 1; index < lessons.length; index++) {
                         const earlier = lessons[index - 1];
                         const later = lessons[index];
-                        const gap = later.slotIndex - earlier.slotIndex - 1;
-                        if (gap < 2) continue;
+                        if (later.slotIndex - earlier.slotIndex - 1 < 2) continue;
                         const before = sameClassSpread();
-                        const di = dayIndex.get(later.day);
-                        const ti = teacherIdx.get(later.teacherId);
-                        if (di === undefined || ti === undefined) continue;
-                        let done = false;
-                        if (!isPinned(later)) {
-                            for (let slot = earlier.slotIndex + 1; slot < later.slotIndex; slot++) {
-                                if (!canOccupy(later, slot, [later])) continue;
-                                const origin = later.slotIndex;
-                                removeLesson(later);
-                                later.slotIndex = slot;
-                                placeLesson(later);
-                                if (sameClassSpread() < before) {
-                                    done = true;
-                                    break;
-                                }
-                                removeLesson(later);
-                                later.slotIndex = origin;
-                                placeLesson(later);
-                            }
-                        }
-                        if (!done && !isPinned(later)) {
-                            for (let slot = earlier.slotIndex + 1; slot < later.slotIndex; slot++) {
-                                const other = teacherOcc[tPos(ti, di, slot)];
-                                if (!other || other === later || other.classId === later.classId || isPinned(other)) continue;
-                                const laterOrigin = later.slotIndex;
-                                const otherOrigin = other.slotIndex;
-                                if (!canOccupy(later, otherOrigin, [later, other]) || !canOccupy(other, laterOrigin, [later, other])) continue;
-                                removeLesson(later);
-                                removeLesson(other);
-                                later.slotIndex = otherOrigin;
-                                other.slotIndex = laterOrigin;
-                                placeLesson(later);
-                                placeLesson(other);
-                                if (sameClassSpread() < before) {
-                                    done = true;
-                                    break;
-                                }
-                                removeLesson(later);
-                                removeLesson(other);
-                                later.slotIndex = laterOrigin;
-                                other.slotIndex = otherOrigin;
-                                placeLesson(later);
-                                placeLesson(other);
-                            }
-                        }
-                        if (done) {
+                        if (tryPull(later, earlier, before) || tryPull(earlier, later, before)) {
                             improved = true;
                             break;
                         }
