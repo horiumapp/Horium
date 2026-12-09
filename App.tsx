@@ -34,6 +34,7 @@ const App: React.FC = () => {
   const [setupData, setSetupData] = useState<SetupData>(INITIAL_SETUP);
   const [schedules, setSchedules] = useState<SetupData[]>([]);
   const [activeLicenseStatus, setActiveLicenseStatus] = useState<string>('Sem Licença');
+  const [isAdmin, setIsAdmin] = useState(false);
   const [session, setSession] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -110,10 +111,13 @@ const App: React.FC = () => {
     if (!setupData.id || loading || currentView === AppView.PROCESSING || currentView === AppView.LOGIN || !session) return;
     if (generationActiveRef.current) return;
 
+    const pendingJson = stableSetupJson(setupData);
+    if (pendingJson === lastSavedJson.current) return;
+
     // Backup local imediato para não perder dados digitados mesmo com erro no banco
     // Defesa de paywall: grades sem licença aprovada não persistem a solução (fixedLessons) no navegador
     try {
-      const isActuallyLicensed = setupData.isLicensed || activeLicenseStatus === 'Aprovado';
+      const isActuallyLicensed = Boolean(setupData.isLicensed || isAdmin);
       const draftToSave = {
         ...(isActuallyLicensed ? setupData : { ...setupData, fixedLessons: [] }),
         _draftSavedAt: new Date().toISOString(),
@@ -127,9 +131,6 @@ const App: React.FC = () => {
         // O rascunho antigo não pode sobrescrever a logo gravada no banco.
       }
     }
-
-    const pendingJson = stableSetupJson(setupData);
-    if (pendingJson === lastSavedJson.current) return;
 
     const currentSeq = ++latestSaveSeq.current;
     const timer = setTimeout(() => {
@@ -204,14 +205,31 @@ const App: React.FC = () => {
     return () => clearTimeout(timer);
   }, [setupData, loading, currentView, session]);
 
+  const clearLocalDrafts = () => {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('horium_draft_')) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach(key => localStorage.removeItem(key));
+    } catch (e) {
+      console.warn('Erro ao limpar rascunhos locais:', e);
+    }
+  };
+
   const loadLicenseStatus = async (userId?: string) => {
     if (!userId) {
+      setIsAdmin(false);
       setActiveLicenseStatus('Sem Licença');
       return;
     }
     try {
-      const isAdmin = await adminLicenseService.isCurrentUserAdmin().catch(() => false);
-      if (isAdmin) {
+      const adminFlag = await adminLicenseService.isCurrentUserAdmin().catch(() => false);
+      setIsAdmin(adminFlag);
+      if (adminFlag) {
         setActiveLicenseStatus('Aprovado');
         return;
       }
@@ -245,6 +263,7 @@ const App: React.FC = () => {
         setActiveLicenseStatus('Sem Licença');
       }
     } catch {
+      setIsAdmin(false);
       setActiveLicenseStatus('Sem Licença');
     }
   };
@@ -265,6 +284,7 @@ const App: React.FC = () => {
           await loadLicenseStatus(currentSession.user.id);
 
           if (savedView && Object.values(AppView).includes(savedView) && savedView !== AppView.LOGIN) {
+            const restoredView = savedView === AppView.PROCESSING ? AppView.SETUP : savedView;
             if (savedScheduleId) {
               const lastSchedule = fetchedSchedules.find(s => s.id === savedScheduleId);
               let draftData = null;
@@ -277,7 +297,7 @@ const App: React.FC = () => {
 
               let finalSchedule = lastSchedule || draftData;
               if (draftData && lastSchedule) {
-                const draftTs = Date.parse(draftData.updatedAt || draftData._draftSavedAt || '') || 0;
+                const draftTs = Date.parse(draftData._draftSavedAt || draftData.updatedAt || '') || 0;
                 const serverTs = Date.parse(lastSchedule.updatedAt || lastSchedule.createdAt || '') || 0;
                 const draftIsFresher = draftTs > serverTs;
                 if (draftIsFresher) {
@@ -299,8 +319,9 @@ const App: React.FC = () => {
                 if (finalSchedule) {
                 // Se o servidor indicar que a grade NÃO é licenciada e o usuário não é admin, impede que um rascunho local
                 // reidrate fixedLessons ou force isLicensed como true
-                const isAdmin = await adminLicenseService.isCurrentUserAdmin().catch(() => false);
-                const isServerLicensed = !!lastSchedule?.isLicensed || isAdmin;
+                const adminFlag = await adminLicenseService.isCurrentUserAdmin().catch(() => false);
+                setIsAdmin(adminFlag);
+                const isServerLicensed = !!lastSchedule?.isLicensed || adminFlag;
                 if (!isServerLicensed) {
                   finalSchedule = {
                     ...finalSchedule,
@@ -315,15 +336,15 @@ const App: React.FC = () => {
                   }
                 }
                 // Só marca limpo se não estamos reidratando um rascunho local mais novo.
-                const restoringDraft = !!(draftData && lastSchedule && (Date.parse(draftData.updatedAt || draftData._draftSavedAt || '') || 0) > (Date.parse(lastSchedule.updatedAt || lastSchedule.createdAt || '') || 0));
+                const restoringDraft = !!(draftData && lastSchedule && (Date.parse(draftData._draftSavedAt || draftData.updatedAt || '') || 0) > (Date.parse(lastSchedule.updatedAt || lastSchedule.createdAt || '') || 0));
                 if (!restoringDraft) markSetupAsSaved(finalSchedule);
                 setSetupData(finalSchedule);
-                setView(savedView);
+                setView(restoredView);
               } else {
                 setView(AppView.DASHBOARD);
               }
             } else {
-              setView(savedView);
+              setView(savedView === AppView.PROCESSING ? AppView.DASHBOARD : savedView);
             }
           } else {
             setView(AppView.DASHBOARD);
@@ -372,9 +393,11 @@ const App: React.FC = () => {
         setSetupData(INITIAL_SETUP);
         setSaveError(null);
         setIsSaving(false);
+        setIsAdmin(false);
         setActiveLicenseStatus('Sem Licença');
         localStorage.removeItem('horium_last_view');
         localStorage.removeItem('horium_last_schedule_id');
+        clearLocalDrafts();
       }
     });
 
@@ -400,28 +423,19 @@ const App: React.FC = () => {
 
   const handleLogout = async () => {
     try {
+      generationAbortRef.current?.abort();
+      generationAbortRef.current = null;
+      generationRunIdRef.current += 1;
       await authService.signOut();
       setSession(null);
       setSetupData(INITIAL_SETUP);
       setSaveError(null);
       setIsSaving(false);
+      setIsAdmin(false);
+      setActiveLicenseStatus('Sem Licença');
       localStorage.removeItem('horium_last_view');
       localStorage.removeItem('horium_last_schedule_id');
-
-      // VULN-04: Limpar todos os rascunhos locais sensíveis para evitar persistência pós-logout
-      try {
-        const keysToRemove: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith('horium_draft_')) {
-            keysToRemove.push(key);
-          }
-        }
-        keysToRemove.forEach(key => localStorage.removeItem(key));
-      } catch (e) {
-        console.warn('Erro ao limpar rascunhos locais:', e);
-      }
-
+      clearLocalDrafts();
       setView(AppView.LOGIN);
     } catch (err) {
       console.error('Logout error:', err);
@@ -477,9 +491,11 @@ const App: React.FC = () => {
     try {
       const newSchedule = { ...INITIAL_SETUP, createdAt: new Date().toISOString() };
       const saved = await scheduleService.saveSchedule(newSchedule);
-      setSchedules(prev => [saved, ...prev]);
-      markSetupAsSaved(saved);
-      setSetupData(saved);
+      const next = isAdmin ? { ...saved, isLicensed: true, licenseStatus: 'Aprovado' } : saved;
+      if (next.id) localStorage.setItem('horium_last_schedule_id', next.id);
+      setSchedules(prev => [next, ...prev]);
+      markSetupAsSaved(next);
+      setSetupData(next);
       setView(AppView.SETUP);
     } catch (err) {
       console.error('Error creating schedule:', err);
@@ -569,22 +585,27 @@ const App: React.FC = () => {
     audio.playSuccess();
     try {
       setIsSaving(true);
+      setSaveError(null);
       latestSaveSeq.current += 1; // invalida autosave em voo com snapshot antigo
-      const finalData = { ...setupData, status: 'Finalizado' };
+      await saveChainRef.current.catch(() => undefined);
+      const currentVersion = setupDataRef.current.id === setupData.id
+        ? setupDataRef.current.version
+        : setupData.version;
+      const finalData = { ...setupData, version: currentVersion, status: 'Finalizado' };
       const saved = await scheduleService.saveSchedule(finalData);
       setSchedules(prev => prev.map(s => s.id === saved.id ? saved : s));
       markSetupAsSaved(saved);
       setSetupData(saved);
 
-      if (activeLicenseStatus !== 'Aprovado') {
-        alert('Grade otimizada com sucesso!\n\nPara visualizar as tabelas e exportar os resultados dos professores, você precisa ter uma licença ativa para as turmas. Você será redirecionado para o pagamento.');
+      const isLicensed = Boolean(saved.isLicensed || isAdmin);
+      if (!isLicensed) {
+        alert('Grade otimizada com sucesso!\n\nPara visualizar as tabelas e exportar os resultados dos professores, você precisa ter uma licença ativa para esta grade. Você será redirecionado para os planos.');
         setView(AppView.PLANS);
       } else {
         setView(AppView.RESULT);
       }
     } catch (err) {
       console.error('Error finalizing schedule:', err);
-      // alert('Erro ao salvar finalização do horário.'); // Removido alert para evitar interrupção brusca
       setSaveError('Erro ao finalizar o horário. Tente novamente.');
     } finally {
       setIsSaving(false);
@@ -599,9 +620,11 @@ const App: React.FC = () => {
     try {
       const newSchedule = { ...INITIAL_SETUP, createdAt: new Date().toISOString() };
       const saved = await scheduleService.saveSchedule(newSchedule);
-      setSchedules(prev => [saved, ...prev]);
-      markSetupAsSaved(saved);
-      setSetupData(saved);
+      const next = isAdmin ? { ...saved, isLicensed: true, licenseStatus: 'Aprovado' } : saved;
+      if (next.id) localStorage.setItem('horium_last_schedule_id', next.id);
+      setSchedules(prev => [next, ...prev]);
+      markSetupAsSaved(next);
+      setSetupData(next);
       setView(AppView.SETUP);
     } catch (err) {
       console.error('Error starting test mode:', err);
@@ -610,13 +633,14 @@ const App: React.FC = () => {
 
   const handleEditSchedule = async (schedule: SetupData) => {
     let next = schedule;
-    const licensed = !!schedule.isLicensed || activeLicenseStatus === 'Aprovado';
+    const licensed = Boolean(schedule.isLicensed || isAdmin);
     if (licensed && schedule.id && (!schedule.fixedLessons || schedule.fixedLessons.length === 0)) {
       const solution = await scheduleService.getScheduleSolution(schedule.id);
       if (solution.length > 0) {
         next = { ...schedule, fixedLessons: solution };
       }
     }
+    if (next.id) localStorage.setItem('horium_last_schedule_id', next.id);
     markSetupAsSaved(next);
     setSetupData(next);
     setView(AppView.SETUP);
@@ -627,6 +651,12 @@ const App: React.FC = () => {
       try {
         await scheduleService.deleteSchedule(id);
         setSchedules(prev => prev.filter(s => s.id !== id));
+        try { localStorage.removeItem(`horium_draft_${id}`); } catch { /* ignore */ }
+        if (setupData.id === id) {
+          localStorage.removeItem('horium_last_schedule_id');
+          setSetupData(INITIAL_SETUP);
+          lastSavedJson.current = '';
+        }
       } catch (err) {
         console.error('Error deleting schedule:', err);
         alert('Erro ao excluir horário.');
@@ -638,7 +668,7 @@ const App: React.FC = () => {
     try {
       setIsSaving(true);
       // Create a deep copy and prepare for new insert
-      const { id, createdAt, updatedAt, ...rest } = schedule;
+      const { id: _id, createdAt: _c, updatedAt: _u, version: _v, ...rest } = schedule;
 
       const duplicatedData: SetupData = {
         ...rest,
@@ -647,8 +677,12 @@ const App: React.FC = () => {
           name: `${rest.institution.name} (Cópia)`
         },
         createdAt: new Date().toISOString(),
-        status: 'Em andamento', // Resets status
-        isLicensed: false // Copied schedules are NOT licensed by default
+        status: 'Em andamento',
+        fixedLessons: [],
+        pinnedLessons: [],
+        failures: [],
+        isLicensed: false,
+        licenseStatus: 'Sem Licença'
       };
 
       const saved = await scheduleService.saveSchedule(duplicatedData);
@@ -662,10 +696,18 @@ const App: React.FC = () => {
     }
   };
 
-  const handleViewSolutions = (schedule: SetupData) => {
-    markSetupAsSaved(schedule);
-    setSetupData(schedule);
-    const isLicensed = schedule.isLicensed || activeLicenseStatus === 'Aprovado';
+  const handleViewSolutions = async (schedule: SetupData) => {
+    const isLicensed = Boolean(schedule.isLicensed || isAdmin);
+    let next = schedule;
+    if (isLicensed && schedule.id && (!schedule.fixedLessons || schedule.fixedLessons.length === 0)) {
+      const solution = await scheduleService.getScheduleSolution(schedule.id);
+      if (solution.length > 0) {
+        next = { ...schedule, fixedLessons: solution };
+      }
+    }
+    if (next.id) localStorage.setItem('horium_last_schedule_id', next.id);
+    markSetupAsSaved(next);
+    setSetupData(next);
     if (!isLicensed) {
       alert('Para visualizar as tabelas e exportar esta grade de horários, é necessário possuir uma licença ativa. Você será redirecionado para a página de planos.');
       setView(AppView.PLANS);
@@ -686,7 +728,7 @@ const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (currentView !== AppView.LOGIN) {
+    if (currentView !== AppView.LOGIN && currentView !== AppView.PROCESSING) {
       localStorage.setItem('horium_last_view', currentView);
     }
   }, [currentView]);
@@ -728,13 +770,14 @@ const App: React.FC = () => {
             onDuplicateSchedule={handleDuplicateSchedule}
             onViewSolutions={handleViewSolutions}
             activeLicenseStatus={activeLicenseStatus}
+            isAdmin={isAdmin}
             onRefreshSchedules={() => scheduleService.getSchedules().then(setSchedules)}
           />
         );
       case AppView.ADMIN:
         return <AdminPanelPage onBack={() => setView(AppView.DASHBOARD)} />;
       case AppView.LICENSES:
-        return <LicensesPage onBack={() => setView(AppView.DASHBOARD)} onStartTestMode={handleStartTestModeLanding} scheduleId={setupData.id} />;
+        return <LicensesPage onBack={() => setView(AppView.DASHBOARD)} onStartTestMode={handleStartTestModeLanding} scheduleId={setupData.id} schedules={schedules} onCreateSchedule={handleNewSchedule} />;
       case AppView.TEST_MODE_START:
         return <TestModeStartPage onStart={handleActualStartTest} />;
       case AppView.SETUP:
@@ -742,8 +785,8 @@ const App: React.FC = () => {
           data={setupData}
           setData={handleUpdateData}
           activeLicenseStatus={activeLicenseStatus}
+          isAdmin={isAdmin}
           onLicenseNeeded={() => setView(AppView.PLANS)}
-          onComplete={handleSetupComplete}
           onHoldAutosave={holdAutosaveForGeneration}
           onReleaseAutosave={releaseAutosaveAfterGeneration}
           onPersistGenerated={persistGeneratedSchedule}
@@ -769,13 +812,16 @@ const App: React.FC = () => {
             }}
             onLicenseNeeded={() => setView(AppView.PLANS)}
             activeLicenseStatus={activeLicenseStatus}
+            isAdmin={isAdmin}
           />
         );
       case AppView.PLANS:
         return <PlansPage
           initialClasses={setupData.classes?.length || 4}
           scheduleId={setupData.id}
-          lockClasses={true}
+          schedules={schedules}
+          lockClasses={Boolean(setupData.id && setupData.classes?.length)}
+          onCreateSchedule={handleNewSchedule}
           onBackToStart={() => {
             audio.playClick();
             setView(AppView.DASHBOARD);
@@ -793,6 +839,14 @@ const App: React.FC = () => {
       setView={(v) => {
         if (!session && v !== AppView.LOGIN) return;
         audio.playClick();
+        if (v === AppView.SETUP && !setupData.id) {
+          if (schedules.length > 0) {
+            void handleEditSchedule(schedules[0]);
+          } else {
+            void handleNewSchedule();
+          }
+          return;
+        }
         setView(v);
       }}
       hideNav={showResetPasswordModal || !session || currentView === AppView.LOGIN}
@@ -819,10 +873,31 @@ const App: React.FC = () => {
               <div>
                 <p>{saveError}</p>
                 <button
-                  onClick={() => setSetupData({ ...setupData })}
+                  onClick={async () => {
+                    if (saveError.includes('outra aba')) {
+                      try {
+                        const fresh = await scheduleService.getSchedules();
+                        setSchedules(fresh);
+                        const match = fresh.find(s => s.id === setupData.id);
+                        if (match) {
+                          markSetupAsSaved(match);
+                          setSetupData(match);
+                        }
+                        setSaveError(null);
+                      } catch {
+                        window.location.reload();
+                      }
+                      return;
+                    }
+                    if (currentView === AppView.PROCESSING) {
+                      void handleProcessingComplete();
+                      return;
+                    }
+                    setSetupData(prev => ({ ...prev }));
+                  }}
                   className="underline mt-1 hover:text-white/80"
                 >
-                  Tentar novamente
+                  {saveError.includes('outra aba') ? 'Recarregar dados' : 'Tentar novamente'}
                 </button>
               </div>
             </div>
