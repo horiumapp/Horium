@@ -8,7 +8,9 @@ import {
     sanitizeUrl,
     reportClientError,
     getRecentClientErrors,
-    clearRecentClientErrors
+    clearRecentClientErrors,
+    parseSentryDsn,
+    buildSentryEnvelope
 } from '../../utils/errorReporting';
 
 describe('errorReporting & ErrorBoundary', () => {
@@ -43,6 +45,35 @@ describe('errorReporting & ErrorBoundary', () => {
         );
         expect(html).toContain('Conteúdo protegido');
         expect(ErrorBoundary.getDerivedStateFromError(new Error('boom'))).toEqual({ hasError: true });
+    });
+
+    it('parseSentryDsn valida DSN HTTPS e rejeita URLs inválidas ou HTTP inseguro', () => {
+        expect(
+            parseSentryDsn('https://abc123@o450000.ingest.us.sentry.io/450111222')
+        ).toEqual({
+            dsn: 'https://abc123@o450000.ingest.us.sentry.io/450111222',
+            envelopeUrl: 'https://o450000.ingest.us.sentry.io/api/450111222/envelope/?sentry_key=abc123&sentry_version=7'
+        });
+        expect(parseSentryDsn('http://abc123@o450000.ingest.sentry.io/450111')).toBeNull();
+        expect(parseSentryDsn('not-a-dsn')).toBeNull();
+    });
+
+    it('buildSentryEnvelope gera envelope JSON de 3 linhas com URL sanitizada e exceção', () => {
+        const report = reportClientError(new TypeError('Falha ao renderizar'), {
+            source: 'ErrorBoundary',
+            componentStack: '\n    at App'
+        });
+        const envelope = buildSentryEnvelope('https://key99@o123.ingest.sentry.io/98765', report, 'production');
+
+        expect(envelope).not.toBeNull();
+        expect(envelope!.url).toBe('https://o123.ingest.sentry.io/api/98765/envelope/?sentry_key=key99&sentry_version=7');
+        const lines = envelope!.body.split('\n');
+        expect(lines).toHaveLength(3);
+        const payload = JSON.parse(lines[2]);
+        expect(payload.level).toBe('error');
+        expect(payload.environment).toBe('production');
+        expect(payload.tags.source).toBe('ErrorBoundary');
+        expect(payload.exception.values[0]).toEqual({ type: 'TypeError', value: 'Falha ao renderizar' });
     });
 });
 
