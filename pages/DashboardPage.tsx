@@ -8,6 +8,8 @@ import { DeletedSchedulesModal } from '../components/dashboard/DeletedSchedulesM
 import { TimetableArt } from '../components/dashboard/TimetableArt';
 import '../components/dashboard/dashboard.css';
 
+const WHATSAPP_SUPPORT_URL = `https://wa.me/5597999572377?text=${encodeURIComponent('Olá! Preciso de suporte no Horium.')}`;
+
 interface DashboardPageProps {
   displayName?: string;
   onNewSchedule: () => void;
@@ -156,11 +158,28 @@ const DashboardPage: React.FC<DashboardPageProps> = ({
             </div>
             <div className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
               Fale com a equipe pelo WhatsApp no número
-              <span className="mt-1 block text-lg font-bold tracking-tight text-slate-900 dark:text-white">(97) 99957-2377</span>
+              <a
+                href={WHATSAPP_SUPPORT_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 inline-flex items-center gap-1.5 text-lg font-bold tracking-tight text-slate-900 underline-offset-4 hover:text-emerald-600 hover:underline dark:text-white dark:hover:text-emerald-400"
+              >
+                (97) 99957-2377
+                <span aria-hidden="true" className="material-symbols-outlined text-base">open_in_new</span>
+              </a>
             </div>
           </div>
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-3">
             <Button variant="secondary" onClick={() => setIsWhatsAppModalOpen(false)}>Fechar</Button>
+            <a
+              href={WHATSAPP_SUPPORT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+            >
+              <span aria-hidden="true" className="material-symbols-outlined text-base">chat</span>
+              Abrir WhatsApp
+            </a>
           </div>
         </div>
       </Modal>
