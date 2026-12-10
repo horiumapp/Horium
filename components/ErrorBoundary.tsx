@@ -10,6 +10,10 @@ interface ErrorBoundaryState {
 }
 
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+    declare props: Readonly<ErrorBoundaryProps>;
+    declare state: ErrorBoundaryState;
+    declare setState: (state: Partial<ErrorBoundaryState>) => void;
+
     constructor(props: ErrorBoundaryProps) {
         super(props);
         this.state = { hasError: false };
@@ -19,7 +23,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
         return { hasError: true };
     }
 
-    componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    componentDidCatch(error: Error, info: { componentStack?: string | null }): void {
         reportClientError(error, {
             source: 'ErrorBoundary',
             componentStack: info.componentStack || undefined,

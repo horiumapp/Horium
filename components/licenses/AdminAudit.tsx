@@ -37,8 +37,9 @@ export function AdminAudit() {
                 const result = await req;
                 if (result.error) throw result.error;
                 if (current) {
-                    setRows(result.data ?? []);
-                    setTotal(typeof result.count === 'number' ? result.count : (result.data?.length ?? 0));
+                    const data = result.data ?? [];
+                    setRows(data);
+                    setTotal(typeof result.count === 'number' ? result.count : data.length);
                 }
             } catch (e) {
                 if (current) setError(toPublicError(e, 'Não foi possível carregar a auditoria.'));
