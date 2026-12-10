@@ -47,7 +47,8 @@ describe('auditLogService & RLS Security Contracts', () => {
             const mockQuery = {
                 select: vi.fn().mockReturnThis(),
                 eq: vi.fn().mockReturnThis(),
-                order: vi.fn().mockResolvedValue({ data: mockLogs, error: null })
+                order: vi.fn().mockReturnThis(),
+                limit: vi.fn().mockResolvedValue({ data: mockLogs, error: null })
             };
 
             mockFrom.mockImplementation((table: string) => {
@@ -60,6 +61,7 @@ describe('auditLogService & RLS Security Contracts', () => {
             expect(mockFrom).toHaveBeenCalledWith('audit_logs');
             expect(mockQuery.select).toHaveBeenCalledWith('*');
             expect(mockQuery.eq).toHaveBeenCalledWith('user_id', currentUserId);
+            expect(mockQuery.limit).toHaveBeenCalledWith(100);
             expect(result.length).toBe(1);
             expect(result[0].id).toBe('log-1');
             expect(result[0].userId).toBe(currentUserId);

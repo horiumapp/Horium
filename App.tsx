@@ -380,8 +380,8 @@ const App: React.FC = () => {
       if (event === 'PASSWORD_RECOVERY') {
         setShowResetPasswordModal(true);
       }
-      // O refresh do token não muda os dados. Recarregar a grade aqui baixa tudo de novo sem necessidade.
-      if (event === 'TOKEN_REFRESHED') return;
+      // O refresh do token e o evento inicial não exigem nova descarga aqui (checkSession já carrega no mount).
+      if (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') return;
       if (newSession) {
         loadLicenseStatus(newSession.user.id);
         scheduleService.getSchedules()
@@ -530,6 +530,10 @@ const App: React.FC = () => {
 
   const handleSetupComplete = async () => {
     audio.playClick();
+    if (!Boolean(setupData.isLicensed || isAdmin)) {
+      setView(AppView.PLANS);
+      return;
+    }
     setView(AppView.PROCESSING);
     setGenerationProgress(0);
     setGenerationMessage('Iniciando motor de IA...');
@@ -740,6 +744,7 @@ const App: React.FC = () => {
   const renderContent = () => {
     if (loading) return <PageLoader />;
     if (showResetPasswordModal) return <ResetPasswordForm
+      hasSession={Boolean(session)}
       onCancel={() => {
         setShowResetPasswordModal(false);
         window.history.replaceState(null, '', window.location.origin);
@@ -850,6 +855,7 @@ const App: React.FC = () => {
         setView(v);
       }}
       hideNav={showResetPasswordModal || !session || currentView === AppView.LOGIN}
+      isAdmin={isAdmin}
       onLogout={handleLogout}
       isMuted={isMuted}
       setIsMuted={handleSetMuted}

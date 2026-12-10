@@ -13,14 +13,16 @@ interface LayoutProps {
   onLogout?: () => void;
   isMuted?: boolean;
   setIsMuted?: (muted: boolean) => void;
+  isAdmin?: boolean;
 }
 
-export default function Layout({ hideNav, user, ...props }: LayoutProps) {
+export default function Layout({ hideNav, user, isAdmin: isAdminProp, ...props }: LayoutProps) {
   const [isDarkMode, setDark] = useState(() => document.documentElement.classList.contains('dark'));
-  const [isAdmin, setAdmin] = useState(false);
+  const [resolvedAdmin, setAdmin] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [pendingApprovalsCount, setPending] = useState(0);
   const userId = user?.id;
+  const isAdmin = isAdminProp ?? resolvedAdmin;
   useEffect(() => {
     let active = true;
     if (!userId || hideNav) {
@@ -30,14 +32,17 @@ export default function Layout({ hideNav, user, ...props }: LayoutProps) {
     notificationService.getNotifications(userId)
       .then(items => { if (active) setNotifications(items); })
       .catch(() => { if (active) setNotifications([]); });
-    adminLicenseService.isCurrentUserAdmin().then(async allowed => {
+    const adminCheck = isAdminProp !== undefined
+      ? Promise.resolve(isAdminProp)
+      : adminLicenseService.isCurrentUserAdmin();
+    adminCheck.then(async allowed => {
       if (!active) return;
       setAdmin(allowed);
       const count = allowed ? await adminLicenseService.getPendingLicensesCount().catch(() => 0) : 0;
       if (active) setPending(count);
     }).catch(() => { if (active) { setAdmin(false); setPending(0); } });
     return () => { active = false; };
-  }, [userId, hideNav, props.currentView]);
+  }, [userId, hideNav, isAdminProp]);
 
   if (hideNav) return <main className="flex min-h-screen flex-col">{props.children}</main>;
   return <WorkspaceShell {...props} isAdmin={isAdmin} userEmail={user?.email || 'Usuário Horium'}

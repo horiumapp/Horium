@@ -459,7 +459,7 @@ describe('scheduleService - Paywall e Segregação de fixedLessons', () => {
         const mockLicensesChain = {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockResolvedValue({
-                data: [{ schedule_id: null, payment_status: 'Aprovado', valid_until: '2027-04-02', classes_amount: 1 }],
+                data: [{ schedule_id: null, is_legacy_unscoped: true, payment_status: 'Aprovado', valid_until: '2027-04-02', classes_amount: 1 }],
                 error: null
             })
         };
@@ -501,7 +501,7 @@ describe('scheduleService - Paywall e Segregação de fixedLessons', () => {
         const mockLicensesChain = {
             select: vi.fn().mockReturnThis(),
             eq: vi.fn().mockResolvedValue({
-                data: [{ schedule_id: null, payment_status: 'Aprovado', valid_until: '2027-04-02', classes_amount: 1 }],
+                data: [{ schedule_id: null, is_legacy_unscoped: true, payment_status: 'Aprovado', valid_until: '2027-04-02', classes_amount: 1 }],
                 error: null
             })
         };
@@ -515,6 +515,83 @@ describe('scheduleService - Paywall e Segregação de fixedLessons', () => {
         const schedules = await scheduleService.getSchedules();
         expect(schedules[0].isLicensed).toBe(false);
         expect(schedules[0].fixedLessons).toEqual([]);
+    });
+
+    it('getSchedules: licença com schedule_id nulo sem is_legacy_unscoped não libera outra grade', async () => {
+        const rawSchedule = {
+            id: 'other-schedule-id',
+            user_id: 'test-user-id',
+            is_licensed: false,
+            created_at: '2026-10-02T12:00:00Z',
+            data: {
+                institution: { name: 'Escola Nova' },
+                classes: [{ id: 'c1', name: '8A' }],
+                fixedLessons: [{ classId: 'leak', subjectId: 'leak', teacherId: 'leak', day: 'Segunda', slotIndex: 0 }]
+            }
+        };
+
+        const mockSchedulesChain = {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            is: vi.fn().mockReturnThis(),
+            order: vi.fn().mockResolvedValue({ data: [rawSchedule], error: null })
+        };
+
+        const mockLicensesChain = {
+            select: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockResolvedValue({
+                data: [{ schedule_id: null, is_legacy_unscoped: false, payment_status: 'Aprovado', valid_until: '2027-04-02', classes_amount: 10 }],
+                error: null
+            })
+        };
+
+        mockFrom.mockImplementation((table: string) => {
+            if (table === 'schedules') return mockSchedulesChain;
+            if (table === 'licenses') return mockLicensesChain;
+            return {};
+        });
+
+        const schedules = await scheduleService.getSchedules();
+        expect(schedules[0].isLicensed).toBe(false);
+        expect(schedules[0].fixedLessons).toEqual([]);
+    });
+
+    it('saveSchedule: aborta atualização quando a pré-leitura da grade falha para evitar perda de logo', async () => {
+        const inputData: SetupData = {
+            id: '44444444-4444-4444-4444-444444444444',
+            version: 2,
+            institution: { name: 'CETI', shift: 'Integral', year: '2026', additionalInfo: '' },
+            classes: [],
+            subjects: [],
+            teachers: [],
+            schedule: [{ day: 'Segunda', slots: [{ id: '1', type: 'AULA', start: '07:00', end: '07:50' }] }],
+            groupingOptions: {
+                minimizeMovement: false,
+                clusterLessons: true,
+                distributionType: 'consecutive',
+                doubleLessons: 'allowed',
+                maxWindows: 0,
+                syncLunch: true
+            },
+            fixedLessons: []
+        };
+
+        const chain = {
+            update: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            is: vi.fn().mockReturnThis(),
+            select: vi.fn().mockReturnThis(),
+            single: vi.fn().mockResolvedValue({
+                data: null,
+                error: new Error('network error')
+            }),
+            maybeSingle: vi.fn()
+        };
+
+        mockFrom.mockImplementation((table: string) => table === 'schedules' ? chain : {});
+
+        await expect(scheduleService.saveSchedule(inputData)).rejects.toThrow('network error');
+        expect(chain.update).not.toHaveBeenCalled();
     });
 
     it('getSchedules: deve manter grade bloqueada enquanto aguarda aprovação do administrador', async () => {

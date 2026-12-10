@@ -1,5 +1,3 @@
-import { domToCanvas } from 'modern-screenshot';
-import { jsPDF } from 'jspdf';
 import { formatBusinessDate } from '../../utils/businessDate';
 
 export interface DanfeLicense {
@@ -262,6 +260,10 @@ export const createDanfePdf = async (page: HTMLElement) => {
 };
 
 const renderDanfePdf = async (page: HTMLElement) => {
+    const [{ domToCanvas }, { jsPDF }] = await Promise.all([
+        import('modern-screenshot'),
+        import('jspdf')
+    ]);
     const host = document.createElement('div');
     host.className = 'danfe-scope';
     host.style.position = 'fixed';
