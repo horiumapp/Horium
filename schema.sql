@@ -55,7 +55,7 @@ $$ LANGUAGE sql STABLE SET search_path = public, pg_temp;
 
 CREATE POLICY "Users read own profile" ON public.profiles
 FOR SELECT TO authenticated
-USING (id = auth.uid() OR public.is_admin());
+USING (id = (select auth.uid()) OR public.is_admin());
 
 -- Gerenciamento de Administradores:
 -- O papel de administrador depende só de admin_users.user_id = auth.uid().
@@ -119,19 +119,19 @@ ALTER TABLE public.schedules ENABLE ROW LEVEL SECURITY;
 -- Políticas de RLS para schedules
 DROP POLICY IF EXISTS "Users can create their own schedules" ON public.schedules;
 CREATE POLICY "Users can create their own schedules" ON public.schedules
-FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+FOR INSERT TO authenticated WITH CHECK ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "Users can delete their own schedules" ON public.schedules;
 CREATE POLICY "Users can delete their own schedules" ON public.schedules
-FOR DELETE TO authenticated USING (auth.uid() = user_id OR public.is_admin());
+FOR DELETE TO authenticated USING ((select auth.uid()) = user_id OR public.is_admin());
 
 DROP POLICY IF EXISTS "Users can update their own schedules" ON public.schedules;
 CREATE POLICY "Users can update their own schedules" ON public.schedules
-FOR UPDATE TO authenticated USING (auth.uid() = user_id OR public.is_admin()) WITH CHECK (auth.uid() = user_id OR public.is_admin());
+FOR UPDATE TO authenticated USING ((select auth.uid()) = user_id OR public.is_admin()) WITH CHECK ((select auth.uid()) = user_id OR public.is_admin());
 
 DROP POLICY IF EXISTS "Users can view their own schedules" ON public.schedules;
 CREATE POLICY "Users can view their own schedules" ON public.schedules
-FOR SELECT TO authenticated USING (auth.uid() = user_id OR public.is_admin());
+FOR SELECT TO authenticated USING ((select auth.uid()) = user_id OR public.is_admin());
 
 -- Trigger para impedir que usuários comuns alterem ou insiram 'is_licensed' diretamente
 CREATE OR REPLACE FUNCTION public.protect_schedule_license_status()
@@ -318,14 +318,22 @@ CREATE POLICY "Service role can manage all licenses" ON public.licenses
 FOR ALL TO service_role USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Admins can manage all licenses" ON public.licenses;
-CREATE POLICY "Admins can manage all licenses" ON public.licenses
-FOR ALL TO authenticated 
-USING (public.is_admin()) 
-WITH CHECK (public.is_admin());
-
 DROP POLICY IF EXISTS "Users can view their own licenses" ON public.licenses;
+DROP POLICY IF EXISTS "Admins can insert licenses" ON public.licenses;
+DROP POLICY IF EXISTS "Admins can update licenses" ON public.licenses;
+DROP POLICY IF EXISTS "Admins can delete licenses" ON public.licenses;
+
 CREATE POLICY "Users can view their own licenses" ON public.licenses
-FOR SELECT TO authenticated USING (auth.uid() = user_id);
+FOR SELECT TO authenticated USING ((select auth.uid()) = user_id OR public.is_admin());
+
+CREATE POLICY "Admins can insert licenses" ON public.licenses
+FOR INSERT TO authenticated WITH CHECK (public.is_admin());
+
+CREATE POLICY "Admins can update licenses" ON public.licenses
+FOR UPDATE TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+CREATE POLICY "Admins can delete licenses" ON public.licenses
+FOR DELETE TO authenticated USING (public.is_admin());
 
 -- Remoção de INSERT direto para usuários comuns: novos pedidos devem ser criados exclusivamente
 -- via RPC segura request_license_order para garantir cálculo oficial de preços e auditoria no servidor.
@@ -347,11 +355,11 @@ ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Users can view their own notifications" ON public.notifications;
 CREATE POLICY "Users can view their own notifications" ON public.notifications
-FOR SELECT TO authenticated USING (auth.uid() = user_id OR public.is_admin());
+FOR SELECT TO authenticated USING ((select auth.uid()) = user_id OR public.is_admin());
 
 DROP POLICY IF EXISTS "Users can update their own notifications" ON public.notifications;
 CREATE POLICY "Users can update their own notifications" ON public.notifications
-FOR UPDATE TO authenticated USING (auth.uid() = user_id OR public.is_admin()) WITH CHECK (auth.uid() = user_id OR public.is_admin());
+FOR UPDATE TO authenticated USING ((select auth.uid()) = user_id OR public.is_admin()) WITH CHECK ((select auth.uid()) = user_id OR public.is_admin());
 
 -- Trigger para impedir que usuários comuns alterem o conteúdo das notificações administrativas (apenas is_read pode ser modificado)
 CREATE OR REPLACE FUNCTION public.protect_notification_content()
@@ -402,11 +410,11 @@ ALTER TABLE public.tickets ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Users can view their own tickets" ON public.tickets;
 CREATE POLICY "Users can view their own tickets" ON public.tickets
-FOR SELECT TO authenticated USING (auth.uid() = user_id OR public.is_admin());
+FOR SELECT TO authenticated USING ((select auth.uid()) = user_id OR public.is_admin());
 
 DROP POLICY IF EXISTS "Users can insert their own tickets" ON public.tickets;
 CREATE POLICY "Users can insert their own tickets" ON public.tickets
-FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+FOR INSERT TO authenticated WITH CHECK ((select auth.uid()) = user_id);
 
 DROP POLICY IF EXISTS "Admins can update tickets" ON public.tickets;
 CREATE POLICY "Admins can update tickets" ON public.tickets
@@ -545,16 +553,11 @@ DROP POLICY IF EXISTS "Service role can manage audit_logs" ON public.audit_logs;
 CREATE POLICY "Service role can manage audit_logs" ON public.audit_logs
 FOR ALL TO service_role USING (true) WITH CHECK (true);
 
-DROP POLICY IF EXISTS "Admins can manage audit_logs" ON public.audit_logs;
 DROP POLICY IF EXISTS "Admins can view audit_logs" ON public.audit_logs;
-CREATE POLICY "Admins can view audit_logs" ON public.audit_logs
-FOR SELECT TO authenticated
-USING (public.is_admin());
-
 DROP POLICY IF EXISTS "Users can view their own audit_logs" ON public.audit_logs;
 CREATE POLICY "Users can view their own audit_logs" ON public.audit_logs
 FOR SELECT TO authenticated 
-USING (auth.uid() = user_id);
+USING ((select auth.uid()) = user_id OR public.is_admin());
 
 -- Triggers automáticos para auditoria de operações em licenças e horários
 CREATE OR REPLACE FUNCTION public.log_audit_event()
@@ -1422,6 +1425,38 @@ BEGIN
             NULL;
         END;
     END LOOP;
+
+    FOREACH fn IN ARRAY ARRAY[
+        'isolate_schedule_solution()',
+        'log_audit_event()',
+        'protect_notification_content()',
+        'protect_schedule_license_status()',
+        'protect_schedule_quota()',
+        'protect_schedule_version()',
+        'protect_ticket_attachment_path()',
+        'protect_ticket_insert()',
+        'admin_users_require_user_id()',
+        'handle_new_user()',
+        'protect_admin_accounts()',
+        'rls_auto_enable()'
+    ]
+    LOOP
+        BEGIN
+            EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC', fn);
+        EXCEPTION WHEN undefined_function THEN
+            NULL;
+        END;
+        BEGIN
+            EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM anon', fn);
+        EXCEPTION WHEN undefined_object OR undefined_function THEN
+            NULL;
+        END;
+        BEGIN
+            EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM authenticated', fn);
+        EXCEPTION WHEN undefined_object OR undefined_function THEN
+            NULL;
+        END;
+    END LOOP;
 END $$;
 
 INSERT INTO public.schema_migrations (version)
@@ -1433,6 +1468,7 @@ VALUES
     ('0005_security_hardening'),
     ('0006_schedules_version_occ'),
     ('0007_paywall_and_hardening'),
-    ('0008_commercial_hardening')
+    ('0008_commercial_hardening'),
+    ('0009_live_db_cleanup_and_rls_tuning')
 ON CONFLICT (version) DO NOTHING;
 
