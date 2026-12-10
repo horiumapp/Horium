@@ -67,6 +67,19 @@ export const TimetableResultView: React.FC<TimetableResultViewProps> = ({
         window.print();
     };
 
+    // Mantém @page landscape sem nome apenas enquanto o relatório de grade está montado
+    // (evita quebra de página em branco causada por named page e não vaza para outras telas).
+    useEffect(() => {
+        if (typeof document === 'undefined') return;
+        const styleEl = document.createElement('style');
+        styleEl.setAttribute('data-horium-print-page', 'landscape');
+        styleEl.textContent = '@media print { @page { size: landscape; margin: 8mm; } }';
+        document.head.appendChild(styleEl);
+        return () => {
+            styleEl.remove();
+        };
+    }, []);
+
     const sortedClasses = useMemo(() => {
         return [...normalizedData.classes].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     }, [normalizedData.classes]);
