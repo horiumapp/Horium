@@ -57,6 +57,21 @@ CREATE POLICY "Users read own profile" ON public.profiles
 FOR SELECT TO authenticated
 USING (id = (select auth.uid()) OR public.is_admin());
 
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    INSERT INTO public.profiles (id, email, role)
+    VALUES (NEW.id, NEW.email, 'user')
+    ON CONFLICT (id) DO UPDATE
+    SET email = COALESCE(EXCLUDED.email, public.profiles.email);
+    RETURN NEW;
+END;
+$$;
+
 -- Gerenciamento de Administradores:
 -- O papel de administrador depende só de admin_users.user_id = auth.uid().
 -- O e-mail da linha não concede acesso.
@@ -1492,6 +1507,7 @@ VALUES
     ('0007_paywall_and_hardening'),
     ('0008_commercial_hardening'),
     ('0009_live_db_cleanup_and_rls_tuning'),
-    ('0010_admin_pagination')
+    ('0010_admin_pagination'),
+    ('0011_fix_handle_new_user_profile_columns')
 ON CONFLICT (version) DO NOTHING;
 
