@@ -13,6 +13,11 @@ export interface TicketData {
     status: 'aberto' | 'em_andamento' | 'fechado';
 }
 
+export interface AdminTicketsPage {
+    items: TicketData[];
+    total: number;
+}
+
 const missingRpc = (error: { code?: string; message?: string } | null) =>
     error?.code === 'PGRST202' || /could not find the function/i.test(error?.message || '');
 
@@ -123,14 +128,17 @@ export const ticketService = {
     },
 
     /**
-     * Busca todos os chamados com e-mail do solicitante para a Área Administrativa
+     * Busca chamados paginados com e-mail do solicitante para a Área Administrativa
      */
-    async getAllTickets(): Promise<TicketData[]> {
-        // Tenta buscar via RPC segura get_admin_tickets
-        const { data: rpcData, error: rpcError } = await supabase.rpc('get_admin_tickets');
+    async getTicketsPage(limit = 50, offset = 0): Promise<AdminTicketsPage> {
+        const { data: rpcData, error: rpcError } = await supabase.rpc('get_admin_tickets', {
+            p_limit: limit,
+            p_offset: offset
+        });
 
         if (!rpcError && rpcData) {
-            return rpcData.map((d: any) => ({
+            const rows = Array.isArray(rpcData) ? rpcData : [];
+            const items: TicketData[] = rows.map((d: any) => ({
                 id: d.id,
                 createdAt: d.created_at,
                 userId: d.user_id,
@@ -140,6 +148,9 @@ export const ticketService = {
                 imageUrl: d.image_url,
                 status: d.status
             }));
+            const rawTotal = rows[0]?.total_count;
+            const parsedTotal = rawTotal !== undefined && rawTotal !== null ? Number(rawTotal) : NaN;
+            return { items, total: Number.isFinite(parsedTotal) ? parsedTotal : items.length };
         }
 
         if (rpcError && !missingRpc(rpcError)) {
@@ -148,17 +159,18 @@ export const ticketService = {
         }
 
         // A tabela direta só entra se a RPC ainda não existir neste projeto.
-        const { data, error } = await supabase
+        const { data, error, count } = await supabase
             .from('tickets')
-            .select('*')
-            .order('created_at', { ascending: false });
+            .select('*', { count: 'exact' })
+            .order('created_at', { ascending: false })
+            .range(offset, offset + limit - 1);
 
         if (error) {
             console.error('Error fetching tickets:', error);
             throw error;
         }
 
-        return (data || []).map((d: any) => ({
+        const items: TicketData[] = (data || []).map((d: any) => ({
             id: d.id,
             createdAt: d.created_at,
             userId: d.user_id,
@@ -168,6 +180,15 @@ export const ticketService = {
             imageUrl: d.image_url,
             status: d.status
         }));
+        return { items, total: typeof count === 'number' ? count : items.length };
+    },
+
+    /**
+     * Busca chamados administrativos (primeira página de até 200) para compatibilidade
+     */
+    async getAllTickets(): Promise<TicketData[]> {
+        const page = await this.getTicketsPage(200, 0);
+        return page.items;
     },
 
     /**

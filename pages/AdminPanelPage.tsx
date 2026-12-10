@@ -22,13 +22,19 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
     const [ticketStatus, setTicketStatus] = useState('');
     const [ticketError, setTicketError] = useState('');
 
+    const PAGE_SIZE = 50;
+
     // Licenses State
     const [licenses, setLicenses] = useState<AdminLicense[]>([]);
+    const [licensePage, setLicensePage] = useState(0);
+    const [licenseTotal, setLicenseTotal] = useState(0);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
     // Tickets State
     const [tickets, setTickets] = useState<TicketData[]>([]);
+    const [ticketPage, setTicketPage] = useState(0);
+    const [ticketTotal, setTicketTotal] = useState(0);
     const [loadingTickets, setLoadingTickets] = useState(false);
     const [updatingTicketId, setUpdatingTicketId] = useState<string | null>(null);
 
@@ -38,12 +44,13 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
     const [isApproving, setIsApproving] = useState(false);
     const [viewingReceiptUrl, setViewingReceiptUrl] = useState<string | null>(null);
 
-    const fetchLicenses = async () => {
+    const fetchLicenses = async (page = licensePage) => {
         setError(null);
         setLoading(true);
         try {
-            const data = await adminLicenseService.getAllLicenses();
-            setLicenses(data);
+            const { items, total } = await adminLicenseService.getLicensesPage(PAGE_SIZE, page * PAGE_SIZE);
+            setLicenses(items);
+            setLicenseTotal(total);
         } catch (err: any) {
             console.error(err);
             setError(toPublicError(err, 'Falha ao buscar as licenças. Verifique se a sua conta é de administrador.'));
@@ -52,12 +59,13 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
         }
     };
 
-    const fetchTickets = async () => {
+    const fetchTickets = async (page = ticketPage) => {
         setTicketError('');
         setLoadingTickets(true);
         try {
-            const data = await ticketService.getAllTickets();
-            setTickets(data);
+            const { items, total } = await ticketService.getTicketsPage(PAGE_SIZE, page * PAGE_SIZE);
+            setTickets(items);
+            setTicketTotal(total);
         } catch (err: any) {
             console.error(err);
             setTicketError(toPublicError(err, 'Não foi possível carregar os chamados.'));
@@ -67,9 +75,12 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
     };
 
     useEffect(() => {
-        fetchLicenses();
-        fetchTickets();
-    }, []);
+        void fetchLicenses(licensePage);
+    }, [licensePage]);
+
+    useEffect(() => {
+        void fetchTickets(ticketPage);
+    }, [ticketPage]);
 
     const handleApproveSubmit = async () => {
         if (!selectedLicense) return;
@@ -122,6 +133,10 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
         try {
             await adminLicenseService.deleteLicense(id);
             setLicenses(prev => prev.filter(lic => lic.id !== id));
+            setLicenseTotal(prev => Math.max(0, prev - 1));
+            if (licenses.length === 1 && licensePage > 0) {
+                setLicensePage(p => Math.max(0, p - 1));
+            }
         } catch (err: any) {
             alert(toPublicError(err, 'Não foi possível excluir a licença.'));
         }
@@ -249,7 +264,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                         <div className="lw-heading">
                             <h2>Solicitações de licença</h2>
                             <button
-                                onClick={fetchLicenses}
+                                onClick={() => void fetchLicenses(licensePage)}
                                 disabled={loading}
                                 className="lw-refresh"
                             >
@@ -396,11 +411,37 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                             </table>
                         </div>}
 
+                        {!error && licenseTotal > PAGE_SIZE && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-5 py-3 text-xs font-medium text-gray-600 dark:border-gray-700 dark:text-gray-300">
+                                <span>
+                                    Página {licensePage + 1} de {Math.max(1, Math.ceil(licenseTotal / PAGE_SIZE))} · {licenseTotal} registros
+                                </span>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={loading || licensePage === 0}
+                                        onClick={() => setLicensePage(p => Math.max(0, p - 1))}
+                                        className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 font-semibold hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        Anterior
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={loading || (licensePage + 1) * PAGE_SIZE >= licenseTotal}
+                                        onClick={() => setLicensePage(p => p + 1)}
+                                        className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 font-semibold hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        Próxima
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
                         {error && (
                             <div className="p-8 bg-red-50 text-red-600 flex flex-col items-center gap-4 border border-red-200 text-center">
                                 <span className="material-symbols-outlined text-5xl">warning</span>
                                 <span className="font-bold text-lg">{error}</span>
-                                <Button onClick={fetchLicenses} variant="secondary" className="border-red-300 text-red-700 mt-4">Tentar novamente</Button>
+                                <Button onClick={() => void fetchLicenses(licensePage)} variant="secondary" className="border-red-300 text-red-700 mt-4">Tentar novamente</Button>
                             </div>
                         )}
                     </section>
@@ -412,7 +453,7 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                         <div className="lw-heading">
                             <h2>Chamados de suporte</h2>
                             <button
-                                onClick={fetchTickets}
+                                onClick={() => void fetchTickets(ticketPage)}
                                 disabled={loadingTickets}
                                 className="lw-refresh"
                             >
@@ -516,6 +557,31 @@ export const AdminPanelPage: React.FC<AdminPanelPageProps> = ({ onBack }) => {
                                 </tbody>
                             </table>
                         </div>}
+                        {!ticketError && ticketTotal > PAGE_SIZE && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-5 py-3 text-xs font-medium text-gray-600 dark:border-gray-700 dark:text-gray-300">
+                                <span>
+                                    Página {ticketPage + 1} de {Math.max(1, Math.ceil(ticketTotal / PAGE_SIZE))} · {ticketTotal} chamados
+                                </span>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={loadingTickets || ticketPage === 0}
+                                        onClick={() => setTicketPage(p => Math.max(0, p - 1))}
+                                        className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 font-semibold hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        Anterior
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={loadingTickets || (ticketPage + 1) * PAGE_SIZE >= ticketTotal}
+                                        onClick={() => setTicketPage(p => p + 1)}
+                                        className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 font-semibold hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-gray-700"
+                                    >
+                                        Próxima
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                     </section>
                 )}
 

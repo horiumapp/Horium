@@ -19,6 +19,11 @@ export interface AdminLicense {
     schedule_name?: string;
 }
 
+export interface AdminLicensesPage {
+    items: AdminLicense[];
+    total: number;
+}
+
 /**
  * Expressão regular estrita para validação de caminho seguro de armazenamento no bucket receipts
  * Formato: <uuid>/<timestamp_uuid ou nome seguro>.<extensao permitida>
@@ -97,19 +102,22 @@ export const isPdfReceipt = (urlOrPath: string | null | undefined): boolean => {
 
 export const adminLicenseService = {
     /**
-     * Fetch all licenses with user emails for the admin panel
+     * Fetch paginated licenses with user emails for the admin panel
      */
-    async getAllLicenses(): Promise<AdminLicense[]> {
+    async getLicensesPage(limit = 50, offset = 0): Promise<AdminLicensesPage> {
         try {
-            // Calls the secure RPC function created in the database
-            const { data, error } = await supabase.rpc('get_admin_licenses');
+            const { data, error } = await supabase.rpc('get_admin_licenses', {
+                p_limit: limit,
+                p_offset: offset
+            });
 
             if (error) {
                 console.error("Error fetching admin licenses (RPC):", error);
                 throw new Error(toPublicError(error, 'Não foi possível carregar as licenças.'));
             }
 
-            return (data || []).map((item: any) => ({
+            const rows = Array.isArray(data) ? data : [];
+            const items: AdminLicense[] = rows.map((item: any) => ({
                 id: item.id,
                 user_email: item.user_email || 'Email não disponível',
                 payment_date: item.payment_date,
@@ -123,10 +131,24 @@ export const adminLicenseService = {
                 schedule_id: item.schedule_id,
                 schedule_name: item.schedule_name || 'Sem nome'
             }));
+
+            const rawTotal = rows[0]?.total_count;
+            const parsedTotal = rawTotal !== undefined && rawTotal !== null ? Number(rawTotal) : NaN;
+            const total = Number.isFinite(parsedTotal) ? parsedTotal : items.length;
+
+            return { items, total };
         } catch (err: any) {
-            console.error("Error in getAllLicenses:", err);
+            console.error("Error in getLicensesPage:", err);
             throw err;
         }
+    },
+
+    /**
+     * Fetch licenses (default first page up to 200) for compatibility
+     */
+    async getAllLicenses(): Promise<AdminLicense[]> {
+        const page = await this.getLicensesPage(200, 0);
+        return page.items;
     },
 
     /**
