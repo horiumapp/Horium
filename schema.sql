@@ -609,9 +609,13 @@ FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
 
 -- 7. FUNÇÕES SEGURAS PARA ADMINISTRAÇÃO E REGRAS DE NEGÓCIO (RPC COM SECURITY DEFINER)
 
--- RPC para buscar todas as licenças com e-mail dos usuários
+-- RPC para buscar licenças paginadas com e-mail dos usuários
 DROP FUNCTION IF EXISTS public.get_admin_licenses();
-CREATE OR REPLACE FUNCTION public.get_admin_licenses()
+DROP FUNCTION IF EXISTS public.get_admin_licenses(INTEGER, INTEGER);
+CREATE OR REPLACE FUNCTION public.get_admin_licenses(
+    p_limit INTEGER DEFAULT 50,
+    p_offset INTEGER DEFAULT 0
+)
 RETURNS TABLE (
     id UUID,
     user_id UUID,
@@ -625,8 +629,12 @@ RETURNS TABLE (
     receipt_url TEXT,
     created_at TIMESTAMP WITH TIME ZONE,
     schedule_id UUID,
-    schedule_name TEXT
+    schedule_name TEXT,
+    total_count BIGINT
 ) AS $$
+DECLARE
+    v_limit INTEGER := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
+    v_offset INTEGER := GREATEST(COALESCE(p_offset, 0), 0);
 BEGIN
     IF NOT public.is_admin() THEN
         RAISE EXCEPTION 'Acesso negado. Apenas administradores podem acessar esta função.';
@@ -646,11 +654,14 @@ BEGIN
         l.receipt_url,
         l.created_at,
         l.schedule_id,
-        s.name AS schedule_name
+        s.name AS schedule_name,
+        COUNT(*) OVER() AS total_count
     FROM public.licenses l
     LEFT JOIN auth.users u ON u.id = l.user_id
     LEFT JOIN public.schedules s ON s.id = l.schedule_id
-    ORDER BY l.created_at DESC;
+    ORDER BY l.created_at DESC
+    LIMIT v_limit
+    OFFSET v_offset;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;
 
@@ -919,9 +930,13 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;
 
--- RPC para listagem administrativa de chamados com e-mail do autor (Admin)
+-- RPC para listagem administrativa paginada de chamados com e-mail do autor (Admin)
 DROP FUNCTION IF EXISTS public.get_admin_tickets();
-CREATE OR REPLACE FUNCTION public.get_admin_tickets()
+DROP FUNCTION IF EXISTS public.get_admin_tickets(INTEGER, INTEGER);
+CREATE OR REPLACE FUNCTION public.get_admin_tickets(
+    p_limit INTEGER DEFAULT 50,
+    p_offset INTEGER DEFAULT 0
+)
 RETURNS TABLE (
     id UUID,
     user_id UUID,
@@ -930,8 +945,12 @@ RETURNS TABLE (
     description TEXT,
     image_url TEXT,
     status TEXT,
-    created_at TIMESTAMP WITH TIME ZONE
+    created_at TIMESTAMP WITH TIME ZONE,
+    total_count BIGINT
 ) AS $$
+DECLARE
+    v_limit INTEGER := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
+    v_offset INTEGER := GREATEST(COALESCE(p_offset, 0), 0);
 BEGIN
     IF NOT public.is_admin() THEN
         RAISE EXCEPTION 'Acesso negado. Apenas administradores podem acessar esta função.';
@@ -946,10 +965,13 @@ BEGIN
         t.description,
         t.image_url,
         t.status,
-        t.created_at
+        t.created_at,
+        COUNT(*) OVER() AS total_count
     FROM public.tickets t
     LEFT JOIN auth.users u ON u.id = t.user_id
-    ORDER BY t.created_at DESC;
+    ORDER BY t.created_at DESC
+    LIMIT v_limit
+    OFFSET v_offset;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;
 
@@ -1402,11 +1424,11 @@ BEGIN
         'reject_license_rpc(uuid)',
         'delete_license_rpc(uuid)',
         'get_pending_licenses_count_rpc()',
-        'get_admin_tickets()',
+        'get_admin_tickets(integer, integer)',
         'update_ticket_status_rpc(uuid, text)',
         'send_admin_notification(uuid, text, text)',
         'is_current_user_admin()',
-        'get_admin_licenses()'
+        'get_admin_licenses(integer, integer)'
     ]
     LOOP
         BEGIN
@@ -1469,6 +1491,7 @@ VALUES
     ('0006_schedules_version_occ'),
     ('0007_paywall_and_hardening'),
     ('0008_commercial_hardening'),
-    ('0009_live_db_cleanup_and_rls_tuning')
+    ('0009_live_db_cleanup_and_rls_tuning'),
+    ('0010_admin_pagination')
 ON CONFLICT (version) DO NOTHING;
 
