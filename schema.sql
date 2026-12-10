@@ -11,7 +11,7 @@
 -- 1. TABELA DE ADMINISTRADORES (ADMIN_USERS) COM RLS
 CREATE TABLE IF NOT EXISTS public.admin_users (
     id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     email TEXT UNIQUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc', now())
 );
@@ -99,7 +99,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;
 -- 2. TABELA SCHEDULES (Horários Escolares)
 CREATE TABLE IF NOT EXISTS public.schedules (
     id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     name TEXT,
     data JSONB,
     version INTEGER NOT NULL DEFAULT 1,
@@ -108,6 +108,10 @@ CREATE TABLE IF NOT EXISTS public.schedules (
     deleted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
     is_licensed BOOLEAN DEFAULT false
 );
+
+ALTER TABLE public.schedules DROP CONSTRAINT IF EXISTS chk_schedules_data_size;
+ALTER TABLE public.schedules ADD CONSTRAINT chk_schedules_data_size
+    CHECK (data IS NULL OR pg_column_size(data) <= 2097152) NOT VALID;
 
 -- Habilitar RLS para schedules
 ALTER TABLE public.schedules ENABLE ROW LEVEL SECURITY;
@@ -171,11 +175,39 @@ BEFORE UPDATE ON public.schedules
 FOR EACH ROW
 EXECUTE FUNCTION public.protect_schedule_version();
 
+CREATE OR REPLACE FUNCTION public.protect_schedule_quota()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_active_count INTEGER;
+BEGIN
+    IF NOT public.is_admin() AND NEW.user_id IS NOT NULL AND NEW.deleted_at IS NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtext('schedule_quota:' || NEW.user_id::text));
+
+        SELECT COUNT(*) INTO v_active_count
+        FROM public.schedules
+        WHERE user_id = NEW.user_id
+          AND deleted_at IS NULL;
+
+        IF v_active_count >= 50 THEN
+            RAISE EXCEPTION 'Limite máximo de 50 grades ativas atingido. Exclua grades antigas para criar novas.';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;
+
+DROP TRIGGER IF EXISTS trg_protect_schedule_quota ON public.schedules;
+CREATE TRIGGER trg_protect_schedule_quota
+BEFORE INSERT ON public.schedules
+FOR EACH ROW
+EXECUTE FUNCTION public.protect_schedule_quota();
+
 
 -- 2.1 TABELA SCHEDULE_SOLUTIONS (Soluções de Horários Segregadas com Paywall Server-Side)
 CREATE TABLE IF NOT EXISTS public.schedule_solutions (
     schedule_id UUID PRIMARY KEY,
-    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     fixed_lessons JSONB NOT NULL DEFAULT '[]'::jsonb,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc', now()),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc', now()),
@@ -185,6 +217,10 @@ CREATE TABLE IF NOT EXISTS public.schedule_solutions (
         ON DELETE CASCADE
         DEFERRABLE INITIALLY DEFERRED
 );
+
+ALTER TABLE public.schedule_solutions DROP CONSTRAINT IF EXISTS chk_schedule_solutions_size;
+ALTER TABLE public.schedule_solutions ADD CONSTRAINT chk_schedule_solutions_size
+    CHECK (pg_column_size(fixed_lessons) <= 1048576) NOT VALID;
 
 -- Habilitar RLS para schedule_solutions (Leitura pública bloqueada, acesso apenas via RPC get_schedule_solution)
 ALTER TABLE public.schedule_solutions ENABLE ROW LEVEL SECURITY;
@@ -236,8 +272,9 @@ EXECUTE FUNCTION public.isolate_schedule_solution();
 -- 3. TABELA LICENSES (Licenças de Turmas e Planos)
 CREATE TABLE IF NOT EXISTS public.licenses (
     id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     schedule_id UUID REFERENCES public.schedules(id) ON DELETE SET NULL,
+    is_legacy_unscoped BOOLEAN NOT NULL DEFAULT false,
     payment_date DATE,
     classes_amount INTEGER,
     value_paid NUMERIC,
@@ -247,6 +284,13 @@ CREATE TABLE IF NOT EXISTS public.licenses (
     receipt_url TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc', now())
 );
+
+ALTER TABLE public.licenses
+    ADD COLUMN IF NOT EXISTS is_legacy_unscoped BOOLEAN NOT NULL DEFAULT false;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_licenses_receipt_url_unique
+    ON public.licenses(receipt_url)
+    WHERE receipt_url IS NOT NULL;
 
 ALTER TABLE public.licenses DROP CONSTRAINT IF EXISTS chk_licenses_positive_values;
 ALTER TABLE public.licenses ADD CONSTRAINT chk_licenses_positive_values CHECK (
@@ -291,7 +335,7 @@ DROP POLICY IF EXISTS "Users can insert their own licenses" ON public.licenses;
 -- 4. TABELA NOTIFICATIONS (Notificações do Usuário)
 CREATE TABLE IF NOT EXISTS public.notifications (
     id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     message TEXT NOT NULL,
     is_read BOOLEAN DEFAULT false,
@@ -345,7 +389,7 @@ FOR INSERT TO service_role WITH CHECK (true);
 -- 5. TABELA TICKETS (Chamados de Suporte)
 CREATE TABLE IF NOT EXISTS public.tickets (
     id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     subject TEXT NOT NULL,
     description TEXT NOT NULL,
     image_url TEXT,
@@ -368,9 +412,11 @@ DROP POLICY IF EXISTS "Admins can update tickets" ON public.tickets;
 CREATE POLICY "Admins can update tickets" ON public.tickets
 FOR UPDATE TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
 
--- Validação na criação de chamado: status inicial fixo e limites de tamanho
+-- Validação na criação de chamado: status inicial fixo, cota e limites de tamanho
 CREATE OR REPLACE FUNCTION public.protect_ticket_insert()
 RETURNS TRIGGER AS $$
+DECLARE
+    v_open_count INTEGER;
 BEGIN
     IF NOT public.is_admin() THEN
         NEW.status := 'aberto';
@@ -382,6 +428,19 @@ BEGIN
 
     IF char_length(btrim(COALESCE(NEW.description, ''))) NOT BETWEEN 1 AND 5000 THEN
         RAISE EXCEPTION 'Descrição do chamado inválida (1 a 5000 caracteres).';
+    END IF;
+
+    IF NOT public.is_admin() AND NEW.user_id IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtext('ticket_quota:' || NEW.user_id::text));
+
+        SELECT COUNT(*) INTO v_open_count
+        FROM public.tickets
+        WHERE user_id = NEW.user_id
+          AND status IN ('aberto', 'em_andamento');
+
+        IF v_open_count >= 5 THEN
+            RAISE EXCEPTION 'Você já possui 5 chamados abertos. Aguarde o atendimento antes de abrir outro.';
+        END IF;
     END IF;
 
     RETURN NEW;
@@ -522,9 +581,17 @@ AFTER INSERT OR UPDATE OR DELETE ON public.licenses
 FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
 
 DROP TRIGGER IF EXISTS trg_audit_schedules ON public.schedules;
-CREATE TRIGGER trg_audit_schedules
-AFTER INSERT OR UPDATE OR DELETE ON public.schedules
+DROP TRIGGER IF EXISTS trg_audit_schedules_ins_del ON public.schedules;
+DROP TRIGGER IF EXISTS trg_audit_schedules_upd ON public.schedules;
+CREATE TRIGGER trg_audit_schedules_ins_del
+AFTER INSERT OR DELETE ON public.schedules
 FOR EACH ROW EXECUTE FUNCTION public.log_audit_event();
+
+CREATE TRIGGER trg_audit_schedules_upd
+AFTER UPDATE ON public.schedules
+FOR EACH ROW
+WHEN (OLD.is_licensed IS DISTINCT FROM NEW.is_licensed OR OLD.deleted_at IS DISTINCT FROM NEW.deleted_at)
+EXECUTE FUNCTION public.log_audit_event();
 
 DROP TRIGGER IF EXISTS trg_audit_admin_users ON public.admin_users;
 CREATE TRIGGER trg_audit_admin_users
@@ -595,7 +662,7 @@ DECLARE
     v_schedule_id UUID;
     v_user_id UUID;
     v_classes_amount INTEGER;
-    v_already_approved BOOLEAN;
+    v_payment_status TEXT;
 BEGIN
     IF NOT public.is_admin() THEN
         RAISE EXCEPTION 'Acesso negado. Apenas administradores podem aprovar licenças.';
@@ -605,8 +672,20 @@ BEGIN
         RAISE EXCEPTION 'Data de validade inválida ou no passado.';
     END IF;
 
+    SELECT user_id INTO v_user_id
+    FROM public.licenses
+    WHERE id = p_license_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Licença não encontrada.';
+    END IF;
+
+    IF v_user_id IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtext('license_user:' || v_user_id::text));
+    END IF;
+
     -- Trava e verificação de idempotência
-    SELECT payment_status = 'Aprovado' INTO v_already_approved
+    SELECT payment_status INTO v_payment_status
     FROM public.licenses
     WHERE id = p_license_id
     FOR UPDATE;
@@ -615,9 +694,13 @@ BEGIN
         RAISE EXCEPTION 'Licença não encontrada.';
     END IF;
 
-    IF v_already_approved IS TRUE THEN
+    IF v_payment_status = 'Aprovado' THEN
         -- Já aprovado: operação idempotente
         RETURN;
+    END IF;
+
+    IF v_payment_status = 'Rejeitado' THEN
+        RAISE EXCEPTION 'Licença já foi rejeitada.';
     END IF;
 
     -- Atualiza o status e a data de validade da licença
@@ -645,7 +728,8 @@ BEGIN
 
         IF v_schedule_id IS NOT NULL THEN
             UPDATE public.licenses
-            SET schedule_id = v_schedule_id
+            SET schedule_id = v_schedule_id,
+                is_legacy_unscoped = false
             WHERE id = p_license_id;
         END IF;
     END IF;
@@ -678,16 +762,45 @@ CREATE OR REPLACE FUNCTION public.reject_license_rpc(
 RETURNS VOID AS $$
 DECLARE
     v_user_id UUID;
+    v_payment_status TEXT;
 BEGIN
     IF NOT public.is_admin() THEN
         RAISE EXCEPTION 'Acesso negado. Apenas administradores podem rejeitar licenças.';
     END IF;
 
+    SELECT user_id INTO v_user_id
+    FROM public.licenses
+    WHERE id = p_license_id;
+
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    IF v_user_id IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtext('license_user:' || v_user_id::text));
+    END IF;
+
+    SELECT payment_status, user_id INTO v_payment_status, v_user_id
+    FROM public.licenses
+    WHERE id = p_license_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    IF v_payment_status = 'Rejeitado' THEN
+        RETURN;
+    END IF;
+
+    IF v_payment_status NOT IN ('Aguardando', 'under_review') THEN
+        RAISE EXCEPTION 'Apenas licenças pendentes podem ser rejeitadas.';
+    END IF;
+
     UPDATE public.licenses
     SET payment_status = 'Rejeitado',
         valid_until = NULL
-    WHERE id = p_license_id
-    RETURNING user_id INTO v_user_id;
+    WHERE id = p_license_id;
 
     IF v_user_id IS NULL THEN
         RETURN;
@@ -714,7 +827,7 @@ BEGIN
                         ELSE 0
                     END
               )
-              AND (l.schedule_id = s.id OR l.schedule_id IS NULL)
+              AND (l.schedule_id = s.id OR (l.schedule_id IS NULL AND l.is_legacy_unscoped IS TRUE))
       );
 
     INSERT INTO public.notifications (user_id, title, message)
@@ -743,8 +856,17 @@ BEGIN
     FROM public.licenses
     WHERE id = p_license_id;
 
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    IF v_user_id IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtext('license_user:' || v_user_id::text));
+    END IF;
+
     DELETE FROM public.licenses
-    WHERE id = p_license_id;
+    WHERE id = p_license_id
+    RETURNING user_id INTO v_user_id;
 
     IF v_user_id IS NULL THEN
         RETURN;
@@ -770,7 +892,7 @@ BEGIN
                         ELSE 0
                     END
               )
-              AND (l.schedule_id = s.id OR l.schedule_id IS NULL)
+              AND (l.schedule_id = s.id OR (l.schedule_id IS NULL AND l.is_legacy_unscoped IS TRUE))
       );
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;
@@ -944,10 +1066,19 @@ BEGIN
         RAISE EXCEPTION 'Comprovante não encontrado no armazenamento do usuário.';
     END IF;
 
+    IF EXISTS (
+        SELECT 1
+        FROM public.licenses
+        WHERE receipt_url = p_receipt_path
+    ) THEN
+        RAISE EXCEPTION 'Este comprovante já foi utilizado em outro pedido de licença.';
+    END IF;
+
     -- Insere a licença com valor e dados auditados no servidor
     INSERT INTO public.licenses (
         user_id,
         schedule_id,
+        is_legacy_unscoped,
         payment_date,
         classes_amount,
         value_paid,
@@ -957,6 +1088,7 @@ BEGIN
     ) VALUES (
         auth.uid(),
         p_schedule_id,
+        false,
         public.business_today(),
         p_classes_amount,
         v_total_price,
@@ -1019,7 +1151,7 @@ BEGIN
               AND (l.valid_until IS NULL OR l.valid_until >= public.business_today())
               AND l.user_id = v_owner_id
               AND COALESCE(l.classes_amount, 0) >= COALESCE(v_class_count, 0)
-              AND (l.schedule_id = p_schedule_id OR l.schedule_id IS NULL)
+              AND (l.schedule_id = p_schedule_id OR (l.schedule_id IS NULL AND l.is_legacy_unscoped IS TRUE))
         ) THEN
             -- Revogação efetiva: a flag e qualquer cópia legada da solução saem no mesmo UPDATE.
             UPDATE public.schedules
@@ -1157,9 +1289,14 @@ CREATE INDEX IF NOT EXISTS idx_licenses_user_id ON public.licenses(user_id);
 CREATE INDEX IF NOT EXISTS idx_licenses_schedule_id ON public.licenses(schedule_id);
 CREATE INDEX IF NOT EXISTS idx_licenses_pending ON public.licenses(payment_status) WHERE payment_status IN ('Aguardando', 'under_review');
 CREATE INDEX IF NOT EXISTS idx_licenses_valid_until ON public.licenses(valid_until);
+CREATE INDEX IF NOT EXISTS idx_licenses_created_at ON public.licenses(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_licenses_user_status ON public.licenses(user_id, payment_status);
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON public.notifications(user_id, is_read, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tickets_user_id ON public.tickets(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tickets_created_at ON public.tickets(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON public.audit_logs(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_table_created ON public.audit_logs(table_name, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON public.audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_admin_users_user_id ON public.admin_users(user_id);
 CREATE INDEX IF NOT EXISTS idx_schedule_solutions_user_id ON public.schedule_solutions(user_id);
 
@@ -1295,6 +1432,7 @@ VALUES
     ('0004_audit_payload_license_revocation'),
     ('0005_security_hardening'),
     ('0006_schedules_version_occ'),
-    ('0007_paywall_and_hardening')
+    ('0007_paywall_and_hardening'),
+    ('0008_commercial_hardening')
 ON CONFLICT (version) DO NOTHING;
 
