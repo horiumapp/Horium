@@ -27,7 +27,7 @@ export const scheduleService = {
         // Fetch licenses for this user
         const { data: licensesData, error: licensesError } = await supabase
             .from('licenses')
-            .select('schedule_id, payment_status, valid_until, classes_amount, created_at')
+            .select('schedule_id, is_legacy_unscoped, payment_status, valid_until, classes_amount, created_at')
             .eq('user_id', user.id);
 
         if (licensesError) {
@@ -69,9 +69,10 @@ export const scheduleService = {
                 scheduleLicenses.find(l => l.payment_status === 'Aguardando' || l.payment_status === 'under_review') ||
                 scheduleLicenses[0];
 
-            // Licença legada sem schedule_id só cobre grades cujo nº de turmas cabe no cupo contratado
+            // Licença legada sem schedule_id só cobre grades se marcada explicitamente e dentro do cupo contratado
             const legacyCoveringLicense = activeApprovedUserLicenses.find(l =>
                 l.schedule_id == null &&
+                l.is_legacy_unscoped === true &&
                 typeof l.classes_amount === 'number' &&
                 l.classes_amount >= classCount
             );
@@ -108,7 +109,7 @@ export const scheduleService = {
             } else if (
                 item.is_licensed === true &&
                 activeApprovedUserLicenses.some(l =>
-                    (l.schedule_id === item.id || l.schedule_id == null) &&
+                    (l.schedule_id === item.id || (l.schedule_id == null && l.is_legacy_unscoped === true)) &&
                     (typeof l.classes_amount !== 'number' || l.classes_amount >= classCount)
                 )
             ) {
@@ -172,34 +173,34 @@ export const scheduleService = {
         let storedLogo: string | null = null;
         let expectedVersion = typeof clientVersion === 'number' ? clientVersion : undefined;
         if (id && id.length > 30) { // UUID check
-            try {
-                const { data: existing } = await supabase
-                    .from('schedules')
-                    .select('data, version')
-                    .eq('id', id)
-                    .eq('user_id', user.id)
-                    .is('deleted_at', null)
-                    .single();
-                const existingLogo = existing?.data?.institution?.logo;
-                if (typeof existingLogo === 'string' && existingLogo.length > 0) {
-                    storedLogo = existingLogo;
-                }
-                if ((!fixedLessonsToSave || fixedLessonsToSave.length === 0)
-                    && existing?.data?.fixedLessons
-                    && Array.isArray(existing.data.fixedLessons)
-                    && existing.data.fixedLessons.length > 0) {
-                    fixedLessonsToSave = existing.data.fixedLessons;
-                }
-                const dbVersion = typeof existing?.version === 'number' ? existing.version : 1;
-                if (expectedVersion !== undefined && expectedVersion !== dbVersion) {
-                    throw new Error('CONFLICT: A grade foi alterada em outra aba ou dispositivo. Recarregue antes de salvar.');
-                }
-                expectedVersion = expectedVersion ?? dbVersion;
-            } catch (e) {
-                if (e instanceof Error && e.message.startsWith('CONFLICT:')) throw e;
-                console.warn('Erro ao ler a grade existente no salvamento:', e);
-                expectedVersion = expectedVersion ?? 1;
+            const { data: existing, error: existingError } = await supabase
+                .from('schedules')
+                .select('data, version')
+                .eq('id', id)
+                .eq('user_id', user.id)
+                .is('deleted_at', null)
+                .single();
+
+            if (existingError) {
+                console.error('Erro ao ler a grade existente no salvamento:', existingError);
+                throw existingError;
             }
+
+            const existingLogo = existing?.data?.institution?.logo;
+            if (typeof existingLogo === 'string' && existingLogo.length > 0) {
+                storedLogo = existingLogo;
+            }
+            if ((!fixedLessonsToSave || fixedLessonsToSave.length === 0)
+                && existing?.data?.fixedLessons
+                && Array.isArray(existing.data.fixedLessons)
+                && existing.data.fixedLessons.length > 0) {
+                fixedLessonsToSave = existing.data.fixedLessons;
+            }
+            const dbVersion = typeof existing?.version === 'number' ? existing.version : 1;
+            if (expectedVersion !== undefined && expectedVersion !== dbVersion) {
+                throw new Error('CONFLICT: A grade foi alterada em outra aba ou dispositivo. Recarregue antes de salvar.');
+            }
+            expectedVersion = expectedVersion ?? dbVersion;
         }
 
         const incomingLogo = rest.institution?.logo;

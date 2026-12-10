@@ -26,6 +26,14 @@ const SAFE_EXACT = new Set([
     'O comprovante de pagamento é obrigatório.',
     'Data de validade inválida ou no passado.',
     'Licença não encontrada.',
+    'Este comprovante já foi utilizado em outro pedido de licença.',
+    'Licença já foi rejeitada.',
+    'Apenas licenças pendentes podem ser rejeitadas.',
+    'Limite máximo de 50 grades ativas atingido. Exclua grades antigas para criar novas.',
+    'Você já possui 5 chamados abertos. Aguarde o atendimento antes de abrir outro.',
+    'Assunto do chamado inválido (1 a 200 caracteres).',
+    'Descrição do chamado inválida (1 a 5000 caracteres).',
+    'Anexo não encontrado no armazenamento do usuário.',
 ]);
 
 const SAFE_PREFIXES: { prefix: string; message: string }[] = [
@@ -46,6 +54,12 @@ export const toPublicError = (error: unknown, fallback: string) => {
     const message = readMessage(error);
     if (message === 'User not authenticated') return 'Sessão inválida. Faça login novamente.';
     if (SAFE_EXACT.has(message)) return message;
+    if (message.includes('chk_schedules_data_size')) {
+        return 'A grade excedeu o tamanho máximo permitido (2 MB). Reduza o tamanho da logo ou dos dados.';
+    }
+    if (message.includes('chk_schedule_solutions_size')) {
+        return 'O resultado da grade excedeu o tamanho máximo permitido (1 MB).';
+    }
 
     const matched = SAFE_PREFIXES.find((item) => message.startsWith(item.prefix));
     return matched?.message ?? fallback;

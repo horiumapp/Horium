@@ -16,7 +16,8 @@ export const notificationService = {
                 .from('notifications')
                 .select('*')
                 .eq('user_id', userId)
-                .order('created_at', { ascending: false });
+                .order('created_at', { ascending: false })
+                .limit(50);
 
             if (error) {
                 console.warn('Could not fetch notifications:', error.message);

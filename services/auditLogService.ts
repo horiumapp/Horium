@@ -25,7 +25,8 @@ export const auditLogService = {
             .from('audit_logs')
             .select('*')
             .eq('user_id', user.id)
-            .order('created_at', { ascending: false });
+            .order('created_at', { ascending: false })
+            .limit(100);
 
         if (error) {
             console.error('Error fetching audit logs:', error);

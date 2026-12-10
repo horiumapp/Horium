@@ -1,5 +1,4 @@
 import { SetupData, FixedLesson, SchedulingFailure } from '../types';
-import { runGeneratorEngine } from './timetableWorker';
 import { ensureScheduleSlots } from '../utils/scheduleUtils';
 import { createGeneratorAbortError, isGeneratorAbortError } from './generatorAbort';
 
@@ -116,5 +115,6 @@ export const generateTimetable = async (
     throwIfAborted();
     await new Promise(resolve => setTimeout(resolve, 0));
     throwIfAborted();
+    const { runGeneratorEngine } = await import('./timetableWorker');
     return runGeneratorEngine(normalizedData, onProgress, { ...options, signal, yieldEvery: 2 });
 };
